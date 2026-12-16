@@ -536,7 +536,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                 booking=booking,
                 subtotal=Decimal('0.00'),
                 tax_amount=Decimal('0.00'),
-                discount_amount=Decimal('0.00'),
+                discount_amount=booking.discount_amount or Decimal('0.00'),
                 total_amount=Decimal('0.00'),
                 guest_name=guest_name,
                 guest_email=guest.email or '',
@@ -568,7 +568,8 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                     )
                     subtotal += line_total
             elif booking.room:
-                room_rate = (booking.total_price / nights) if nights else booking.total_price
+                gross_booking_total = booking.subtotal_price or booking.total_price
+                room_rate = (gross_booking_total / nights) if nights else gross_booking_total
                 InvoiceItem.objects.create(
                     invoice=invoice,
                     item_type='room_charge',
@@ -588,8 +589,8 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                     item_type='room_charge',
                     description=f"Room charges - {nights} night(s)",
                     quantity=nights,
-                    unit_price=(booking.total_price / nights) if nights else booking.total_price,
-                    total_price=booking.total_price,
+                    unit_price=((booking.subtotal_price or booking.total_price) / nights) if nights else (booking.subtotal_price or booking.total_price),
+                    total_price=(booking.subtotal_price or booking.total_price),
                     date=booking.check_in_date,
                 )
                 subtotal += booking.total_price

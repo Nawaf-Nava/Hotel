@@ -394,3 +394,76 @@ def test_multi_room_order_creates_bookings_with_pending_payment(
     order = serializer.save()
     booking = order.bookings.get()
     assert booking.payment_status == 'pending'
+
+
+@pytest.mark.django_db
+class TestPromotionApplication:
+    def test_percentage_promotion_is_applied_server_side(
+        self, guest_user, sample_hotel, sample_booking
+    ):
+        from decimal import Decimal
+        from bookings.models import PromoCode, PromoCodeRedemption
+        from bookings.promotions import apply_promotion
+
+        promo = PromoCode.objects.create(
+            code=' save10 ', hotel=sample_hotel,
+            discount_type='percentage', discount_value=Decimal('10.00'),
+            minimum_booking_amount=Decimal('50.00'),
+            usage_limit=10, usage_limit_per_user=1,
+        )
+        discount = apply_promotion(
+            code='SAVE10', hotel=sample_hotel, user=guest_user,
+            booking=sample_booking, subtotal=Decimal('200.00'),
+        )
+        assert discount == Decimal('20.00')
+        redemption = PromoCodeRedemption.objects.get(booking=sample_booking)
+        assert redemption.promo == promo
+        assert redemption.discount_amount == Decimal('20.00')
+
+    def test_promotion_respects_maximum_discount_and_subtotal(
+        self, guest_user, sample_hotel, sample_booking
+    ):
+        from decimal import Decimal
+        from bookings.models import PromoCode
+        from bookings.promotions import apply_promotion
+
+        PromoCode.objects.create(
+            code='CAP50', hotel=sample_hotel,
+            discount_type='percentage', discount_value=Decimal('80.00'),
+            max_discount=Decimal('50.00'),
+        )
+        discount = apply_promotion(
+            code='CAP50', hotel=sample_hotel, user=guest_user,
+            booking=sample_booking, subtotal=Decimal('40.00'),
+        )
+        assert discount == Decimal('40.00')
+
+    def test_promotion_rejects_second_use_by_same_user(
+        self, guest_user, sample_hotel, sample_booking
+    ):
+        from decimal import Decimal
+        from rest_framework.exceptions import ValidationError
+        from bookings.models import PromoCode, PromoCodeRedemption, Booking
+        from bookings.promotions import apply_promotion
+
+        promo = PromoCode.objects.create(
+            code='ONCE', hotel=sample_hotel,
+            discount_type='fixed', discount_value=Decimal('10.00'),
+            usage_limit_per_user=1,
+        )
+        PromoCodeRedemption.objects.create(
+            promo=promo, booking=sample_booking, user=guest_user,
+            code_snapshot='ONCE', subtotal=Decimal('100.00'),
+            discount_amount=Decimal('10.00'),
+        )
+        second_booking = Booking.objects.create(
+            user=guest_user, hotel=sample_hotel,
+            check_in_date=sample_booking.check_in_date,
+            check_out_date=sample_booking.check_out_date,
+            total_price=Decimal('100.00'),
+        )
+        with pytest.raises(ValidationError):
+            apply_promotion(
+                code='ONCE', hotel=sample_hotel, user=guest_user,
+                booking=second_booking, subtotal=Decimal('100.00'),
+            )

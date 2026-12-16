@@ -112,6 +112,8 @@ class Booking(models.Model):
 
     # Pricing
     total_price = models.DecimalField(max_digits=10, decimal_places=2)
+    subtotal_price = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     additional_charges = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     promo_code = models.CharField(max_length=50, blank=True)
 
@@ -445,3 +447,81 @@ class RoomReassignment(models.Model):
         old_num = self.old_room.room_number if self.old_room else 'N/A'
         new_num = self.new_room.room_number if self.new_room else 'N/A'
         return f"Reassignment: {old_num} -> {new_num} for Booking {self.booking.booking_reference}"
+
+
+class PromoCode(models.Model):
+    """A hotel-scoped promotion configured by an authorized administrator."""
+    DISCOUNT_TYPES = [('percentage', 'Percentage'), ('fixed', 'Fixed amount')]
+
+    code = models.CharField(max_length=50, unique=True)
+    description = models.CharField(max_length=255, blank=True)
+    hotel = models.ForeignKey(
+        'hotels.Hotel', on_delete=models.CASCADE,
+        null=True, blank=True, related_name='promo_codes'
+    )
+    discount_type = models.CharField(max_length=12, choices=DISCOUNT_TYPES)
+    discount_value = models.DecimalField(max_digits=10, decimal_places=2)
+    max_discount = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True
+    )
+    minimum_booking_amount = models.DecimalField(
+        max_digits=10, decimal_places=2, default=0
+    )
+    starts_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    usage_limit = models.PositiveIntegerField(null=True, blank=True)
+    usage_limit_per_user = models.PositiveIntegerField(default=1)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(discount_value__gt=0),
+                name='promo_discount_value_positive',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    ~models.Q(discount_type='percentage') |
+                    models.Q(discount_value__lte=100)
+                ),
+                name='promo_percentage_at_most_100',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(usage_limit_per_user__gte=1),
+                name='promo_per_user_limit_positive',
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        self.code = (self.code or '').strip().upper()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.code
+
+
+class PromoCodeRedemption(models.Model):
+    """Immutable snapshot of a promotion applied to one booking."""
+    promo = models.ForeignKey(
+        PromoCode, on_delete=models.PROTECT, related_name='redemptions'
+    )
+    booking = models.OneToOneField(
+        Booking, on_delete=models.PROTECT, related_name='promo_redemption'
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+        related_name='promo_redemptions'
+    )
+    code_snapshot = models.CharField(max_length=50)
+    subtotal = models.DecimalField(max_digits=10, decimal_places=2)
+    discount_amount = models.DecimalField(max_digits=10, decimal_places=2)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.code_snapshot} - Booking {self.booking_id}"
