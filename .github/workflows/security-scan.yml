@@ -41,11 +41,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
       - name: Run OWASP Dependency-Check (Python requirements)
         uses: dependency-check/Dependency-Check_Action@main
         with:
@@ -57,8 +52,8 @@ jobs:
             --failOnCVSS 7
             --suppression .dependency-check-suppressions.xml
       - name: Upload Dependency-Check SARIF
-        if: always()
-        uses: github/codeql-action/upload-sarif@v3
+        if: ${{ always() && hashFiles('reports/dependency-check-report.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: reports/dependency-check-report.sarif
 
