@@ -437,6 +437,13 @@ class BookingSerializer(serializers.ModelSerializer):
                     raise serializers.ValidationError(
                         {'rooms': f'Room {idx + 1}: ancillary_services must be a list.'}
                     )
+                promo_code = room_data.get('promo_code')
+                if promo_code is not None and (
+                    not isinstance(promo_code, str) or len(promo_code) > 50
+                ):
+                    raise serializers.ValidationError(
+                        {'rooms': f'Room {idx + 1}: promo_code must be a string of at most 50 characters.'}
+                    )
                 for service_id in services:
                     if service_id not in self.SERVICE_ID_MAP:
                         raise serializers.ValidationError(
