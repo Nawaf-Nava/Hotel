@@ -449,6 +449,405 @@ class BookingSerializer(serializers.ModelSerializer):
         return attrs
 
     def create(self, validated_data):
+        from django.db import transaction
+        from hotels.models import Room
+        from payments.models import BookingServiceCharge
+        from .pricing import calculate_room_stay_price, get_service_charge_details
+
+        room_type = validated_data.pop('room_type', None)
+        if room_type:
+            validated_data['room_type_requested'] = room_type
+
+        ancillary_services = validated_data.pop('ancillary_services', []) or []
+        rooms_data = validated_data.pop('rooms', []) or []
+
+        check_in = validated_data.get('check_in_date')
+        check_out = validated_data.get('check_out_date')
+        if not check_in or not check_out or check_out <= check_in:
+            raise serializers.ValidationError(
+                {'check_out_date': 'Check-out date must be after check-in date.'}
+            )
+
+        hotel = validated_data.get('hotel')
+        room = validated_data.get('room')
+        if room and hotel and room.hotel_id != hotel.id:
+            raise serializers.ValidationError(
+                {'room': 'Room does not belong to the selected hotel.'}
+            )
+        if room and not hotel:
+            hotel = room.hotel
+            validated_data['hotel'] = hotel
+        if not hotel:
+            raise serializers.ValidationError(
+                {'hotel': 'A hotel is required for a booking.'}
+            )
+
+        # Normalise single-room bookings into the same room-entry pipeline.
+        if not rooms_data:
+            if not room:
+                raise serializers.ValidationError(
+                    {'room': 'A room or rooms list is required.'}
+                )
+            rooms_data = [{
+                'room_id': room.id,
+                'guests_count': validated_data.get('guests_count', 1),
+                'check_in_date': check_in,
+                'check_out_date': check_out,
+                'ancillary_services': ancillary_services,
+                'special_requests': validated_data.get('special_requests', ''),
+            }]
+            ancillary_services = []
+        else:
+            validated_data['room'] = None
+
+        with transaction.atomic():
+            normalised = []
+            assigned_room_ids = set()
+            booking_total = 0
+
+            for idx, room_info in enumerate(rooms_data):
+                room_id = room_info.get('room_id') or room_info.get('id')
+                try:
+                    entry_room = Room.objects.select_for_update().select_related('hotel').get(id=room_id)
+                except (Room.DoesNotExist, ValueError, TypeError):
+                    raise serializers.ValidationError(
+                        {'rooms': f'Room {idx + 1}: room not found.'}
+                    )
+
+                if entry_room.hotel_id != hotel.id:
+                    raise serializers.ValidationError(
+                        {'rooms': f'Room {idx + 1}: room does not belong to the selected hotel.'}
+                    )
+                if not entry_room.is_active or not entry_room.is_available:
+                    raise serializers.ValidationError(
+                        {'rooms': f'Room {idx + 1}: room is not available.'}
+                    )
+                if entry_room.id in assigned_room_ids:
+                    raise serializers.ValidationError(
+                        {'rooms': f'Room {idx + 1}: room selected more than once.'}
+                    )
+
+                try:
+                    guests_count = int(room_info.get('guests_count', 1))
+                except (TypeError, ValueError):
+                    raise serializers.ValidationError(
+                        {'rooms': f'Room {idx + 1}: invalid guests_count.'}
+                    )
+                if guests_count < 1:
+                    raise serializers.ValidationError(
+                        {'rooms': f'Room {idx + 1}: guests_count must be at least 1.'}
+                    )
+                if entry_room.max_occupancy and guests_count > entry_room.max_occupancy:
+                    raise serializers.ValidationError(
+                        {'rooms': f'Room {idx + 1}: guest count exceeds room capacity.'}
+                    )
+
+                r_check_in = self._parse_date(
+                    room_info.get('check_in_date') or check_in, 'check_in_date'
+                )
+                r_check_out = self._parse_date(
+                    room_info.get('check_out_date') or check_out, 'check_out_date'
+                )
+                if r_check_out <= r_check_in:
+                    raise serializers.ValidationError(
+                        {'rooms': f'Room {idx + 1}: check-out date must be after check-in date.'}
+                    )
+                if not entry_room.is_available_for_dates(r_check_in, r_check_out):
+                    raise serializers.ValidationError(
+                        {'rooms': f'Room {idx + 1}: room is not available for the selected dates.'}
+                    )
+
+                try:
+                    room_total, avg_nightly = calculate_room_stay_price(
+                        entry_room, r_check_in, r_check_out
+                    )
+                except ValueError as exc:
+                    raise serializers.ValidationError({'rooms': str(exc)})
+
+                services = room_info.get('ancillary_services', []) or []
+                if not isinstance(services, list):
+                    raise serializers.ValidationError(
+                        {'rooms': f'Room {idx + 1}: ancillary_services must be a list.'}
+                    )
+                nights = (r_check_out - r_check_in).days
+                service_details = []
+                services_total = Decimal('0.00')
+                for service_id in services:
+                    if service_id not in self.SERVICE_ID_MAP:
+                        raise serializers.ValidationError(
+                            {'rooms': f'Room {idx + 1}: unsupported ancillary service: {service_id}.'}
+                        )
+                    details = get_service_charge_details(
+                        hotel,
+                        self.SERVICE_ID_MAP[service_id],
+                        days=nights,
+                        persons=guests_count,
+                        quantity=1,
+                    )
+                    if details:
+                        service_details.append(details)
+                        services_total += Decimal(str(details['total_price']))
+
+                assigned_room_ids.add(entry_room.id)
+                normalised.append({
+                    'room': entry_room,
+                    'guests_count': guests_count,
+                    'check_in': r_check_in,
+                    'check_out': r_check_out,
+                    'room_total': room_total,
+                    'avg_nightly': avg_nightly,
+                    'services': services,
+                    'services_total': services_total,
+                    'service_details': service_details,
+                    'special_requests': room_info.get('special_requests', '') or '',
+                })
+                booking_total += room_total + services_total
+
+            validated_data['number_of_rooms'] = len(normalised)
+            validated_data['guests_count'] = sum(n['guests_count'] for n in normalised)
+            validated_data['total_price'] = booking_total
+            if not validated_data.get('hotel'):
+                validated_data['hotel'] = hotel
+            if not validated_data.get('room_type_requested'):
+                validated_data['room_type_requested'] = (
+                    normalised[0]['room'].room_type_category or ''
+                )
+
+            booking = Booking.objects.create(**validated_data)
+
+            for item in normalised:
+                BookingRoom.objects.create(
+                    booking=booking,
+                    room=item['room'],
+                    room_type_category=item['room'].room_type_category or '',
+                    guests_count=item['guests_count'],
+                    check_in_date=item['check_in'],
+                    check_out_date=item['check_out'],
+                    price_per_night=item['avg_nightly'],
+                    total_price=item['room_total'],
+                    services_total=item['services_total'],
+                    ancillary_services=item['services'],
+                    special_requests=item['special_requests'],
+                )
+                for details in item['service_details']:
+                    BookingServiceCharge.objects.create(
+                        booking=booking,
+                        service=details['service'],
+                        service_name=details['service_name'],
+                        quantity=details['quantity'],
+                        persons=details['persons'],
+                        days=details['days'],
+                        unit_price=details['unit_price'],
+                        total_price=details['total_price'],
+                    )
+
+        return booking
+
+
+class BookingCreateSerializer(serializers.Serializer):
+    """Serializer for creating bookings"""
+    hotel_id = serializers.IntegerField()
+    room_id = serializers.IntegerField()
+    check_in_date = serializers.DateField()
+    check_out_date = serializers.DateField()
+    guests_count = serializers.IntegerField(min_value=1, default=1)
+    special_requests = serializers.CharField(required=False, allow_blank=True, default='')
+    promo_code = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    guests_info = serializers.ListField(
+        child=serializers.DictField(),
+        required=False,
+        default=list
+    )
+
+    def validate(self, data):
+        if data['check_out_date'] <= data['check_in_date']:
+            raise serializers.ValidationError("Check-out date must be after check-in date")
+        return data
+
+
+class CheckInGuestSerializer(serializers.Serializer):
+    """Serializer for guest data during check-in"""
+    guest_type = serializers.ChoiceField(choices=['primary', 'additional'], default='primary')
+    full_name = serializers.CharField(max_length=200)
+    date_of_birth = serializers.DateField()
+    nationality = serializers.CharField(max_length=100)
+    id_type = serializers.ChoiceField(
+        choices=['passport', 'national_id', 'drivers_license', 'other'],
+        default='passport'
+    )
+    id_number = serializers.CharField(max_length=100)
+    id_expiry_date = serializers.DateField(required=False, allow_null=True)
+    address = serializers.CharField()
+    phone = serializers.CharField(max_length=20, required=False, allow_blank=True, default='')
+    email = serializers.EmailField(required=False, allow_blank=True, default='')
+
+
+class CheckInSerializer(serializers.Serializer):
+    """Serializer for check-in operations"""
+    room_id = serializers.IntegerField(required=True, help_text="ID of the room to assign")
+    guests = CheckInGuestSerializer(many=True, required=True, help_text="List of guests checking in")
+    notes = serializers.CharField(required=False, allow_blank=True, default='')
+
+    def validate_guests(self, value):
+        if not value:
+            raise serializers.ValidationError("At least one guest is required for check-in")
+
+        # Ensure there's exactly one primary guest
+        primary_guests = [g for g in value if g.get('guest_type') == 'primary']
+        if len(primary_guests) != 1:
+            raise serializers.ValidationError("Exactly one primary guest is required")
+
+        return value
+
+
+class CheckOutSerializer(serializers.Serializer):
+    """Serializer for check-out operations"""
+    notes = serializers.CharField(required=False, allow_blank=True, default='')
+    room_condition = serializers.CharField(required=False, allow_blank=True, default='')
+    additional_charges = serializers.DecimalField(
+        max_digits=10, decimal_places=2,
+        required=False, default=0
+    )
+
+
+class RoomReassignmentCreateSerializer(serializers.Serializer):
+    """Serializer for creating room reassignments"""
+    new_room_id = serializers.IntegerField()
+    reason = serializers.CharField()
+
+
+class CancelBookingSerializer(serializers.Serializer):
+    """Serializer for cancelling bookings"""
+    reason = serializers.CharField(required=False, allow_blank=True, default='')
+
+
+class OrderSerializer(serializers.ModelSerializer):
+    """Serializer for Order model"""
+    user_name = serializers.SerializerMethodField()
+    user_email = serializers.CharField(source='user.email', read_only=True)
+    booking_count = serializers.ReadOnlyField()
+    room_count = serializers.ReadOnlyField()
+    bookings = BookingListSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Order
+        fields = [
+            'id', 'order_reference', 'user', 'user_name', 'user_email',
+            'status', 'total_amount', 'booking_count', 'room_count',
+            'bookings', 'created_at', 'updated_at'
+        ]
+        read_only_fields = [
+            'order_reference', 'user', 'status', 'total_amount',
+            'created_at', 'updated_at'
+        ]
+
+    def get_user_name(self, obj):
+        return obj.user.get_full_name() or obj.user.username
+
+
+class OrderCreateSerializer(serializers.Serializer):
+    """
+    Serializer for creating orders with multiple rooms from different hotels.
+    Accepts room TYPE (not specific room ID) - backend assigns specific rooms at booking time.
+    Prices are computed on the server; client-supplied prices are ignored.
+    """
+    rooms = serializers.ListField(
+        child=serializers.DictField(),
+        min_length=1,
+        help_text="List of rooms to book: hotel_id, room_type_category, dates, services"
+    )
+
+    SERVICE_TYPES = {'airport_transfer', 'breakfast', 'spa', 'late_checkout'}
+    ROOM_TYPES = {'standard', 'deluxe', 'suite', 'penthouse'}
+
+    @staticmethod
+    def _parse_date(value, label):
+        from datetime import date, datetime
+
+        if isinstance(value, datetime):
+            return value.date()
+        if isinstance(value, date):
+            return value
+        try:
+            return datetime.strptime(str(value), '%Y-%m-%d').date()
+        except (TypeError, ValueError):
+            raise serializers.ValidationError(f"{label}: date must be in YYYY-MM-DD format")
+
+    def validate_rooms(self, value):
+        """Validate each room in the cart"""
+        from hotels.models import Room, Hotel
+
+        for i, room_data in enumerate(value):
+            label = f"Room {i+1}"
+            if not isinstance(room_data, dict):
+                raise serializers.ValidationError(f"{label}: invalid room entry")
+            for required in ('hotel_id', 'room_type_category', 'check_in_date', 'check_out_date'):
+                if required not in room_data or room_data.get(required) in (None, ''):
+                    raise serializers.ValidationError(f"{label}: {required} is required")
+
+            try:
+                hotel_id = int(room_data['hotel_id'])
+            except (TypeError, ValueError):
+                raise serializers.ValidationError(f"{label}: invalid hotel_id")
+
+            try:
+                hotel = Hotel.objects.get(id=hotel_id)
+            except Hotel.DoesNotExist:
+                raise serializers.ValidationError(f"{label}: hotel not found")
+            if not hotel.is_active:
+                raise serializers.ValidationError(f"{label}: hotel is not accepting bookings")
+
+            room_type = room_data['room_type_category']
+            if room_type not in self.ROOM_TYPES:
+                raise serializers.ValidationError(f"{label}: invalid room_type_category")
+
+            try:
+                guests_count = int(room_data.get('guests_count', 2))
+            except (TypeError, ValueError):
+                raise serializers.ValidationError(f"{label}: invalid guests_count")
+            if guests_count < 1:
+                raise serializers.ValidationError(f"{label}: guests_count must be at least 1")
+
+            services = room_data.get('ancillary_services', []) or []
+            if not isinstance(services, list):
+                raise serializers.ValidationError(f"{label}: ancillary_services must be a list")
+            for service_id in services:
+                if service_id not in self.SERVICE_TYPES:
+                    raise serializers.ValidationError(
+                        f"{label}: unsupported ancillary service: {service_id}"
+                    )
+
+            if not isinstance(room_data.get('special_requests', ''), str):
+                raise serializers.ValidationError(f"{label}: special_requests must be a string")
+            promo_code = room_data.get('promo_code', '') or ''
+            if not isinstance(promo_code, str) or len(promo_code.strip()) > 50:
+                raise serializers.ValidationError(f"{label}: promo_code must be a string of at most 50 characters")
+
+            check_in = self._parse_date(room_data['check_in_date'], label)
+            check_out = self._parse_date(room_data['check_out_date'], label)
+            if check_out <= check_in:
+                raise serializers.ValidationError(
+                    f"{label}: check-out date must be after check-in date"
+                )
+
+            # Confirm at least one room of the requested type exists and is
+            # active. Exact assignment and locking happen atomically in create().
+            has_candidate = any(
+                room.is_available_for_dates(check_in, check_out)
+                for room in Room.objects.filter(
+                    hotel_id=hotel_id,
+                    room_type_category=room_type,
+                    is_active=True,
+                )
+            )
+            if not has_candidate:
+                raise serializers.ValidationError(
+                    f"{label}: No available {room_type} rooms at this hotel for the selected dates"
+                )
+
+        return value
+
+    def create(self, validated_data):
         from hotels.models import Room, Hotel
         from .pricing import (
             calculate_room_stay_price,
@@ -459,13 +858,11 @@ class BookingSerializer(serializers.ModelSerializer):
 
         user = self.context['request'].user
         rooms_data = validated_data['rooms']
-
         hotel_rooms = {}
         for room_data in rooms_data:
             hotel_id = int(room_data['hotel_id'])
             hotel_rooms.setdefault(hotel_id, {
-                'hotel': Hotel.objects.get(id=hotel_id),
-                'rooms': [],
+                'hotel': Hotel.objects.get(id=hotel_id), 'rooms': [],
             })['rooms'].append(room_data)
 
         with transaction.atomic():
@@ -497,24 +894,19 @@ class BookingSerializer(serializers.ModelSerializer):
                 booking_check_in = min(item['check_in'] for item in parsed_rooms)
                 booking_check_out = max(item['check_out'] for item in parsed_rooms)
                 booking = Booking.objects.create(
-                    order=order,
-                    user=user,
-                    hotel=hotel,
+                    order=order, user=user, hotel=hotel,
                     check_in_date=booking_check_in,
                     check_out_date=booking_check_out,
-                    guests_count=0,
-                    number_of_rooms=len(parsed_rooms),
+                    guests_count=0, number_of_rooms=len(parsed_rooms),
                     total_price=Decimal('0.00'),
                     subtotal_price=Decimal('0.00'),
                     discount_amount=Decimal('0.00'),
-                    status='confirmed',
-                    payment_status='pending',
+                    status='confirmed', payment_status='pending',
                 )
 
                 assigned_room_ids = set()
                 booking_subtotal = Decimal('0.00')
                 total_guests = 0
-
                 for room_info in parsed_rooms:
                     data = room_info['data']
                     check_in = room_info['check_in']
@@ -525,18 +917,14 @@ class BookingSerializer(serializers.ModelSerializer):
                     nights = (check_out - check_in).days
 
                     candidates = Room.objects.select_for_update().filter(
-                        hotel_id=hotel_id,
-                        room_type_category=room_type,
-                        is_active=True,
-                        status='available',
+                        hotel_id=hotel_id, room_type_category=room_type,
+                        is_active=True, status='available',
                     ).exclude(id__in=assigned_room_ids).order_by('id')
-
                     available_room = None
                     for candidate in candidates:
                         if candidate.is_available_for_dates(check_in, check_out):
                             available_room = candidate
                             break
-
                     if not available_room:
                         raise serializers.ValidationError(
                             f"No available {room_type} room found for dates {check_in} to {check_out}"
@@ -552,31 +940,22 @@ class BookingSerializer(serializers.ModelSerializer):
                     )
                     services = data.get('ancillary_services', []) or []
                     services_total = create_service_charges_for_booking(
-                        booking, services, days=nights, guests=guests_count,
-                        added_by=user,
+                        booking, services, days=nights,
+                        guests=guests_count, added_by=user,
                     )
                     booking_subtotal += room_total + services_total
-
                     BookingRoom.objects.create(
-                        booking=booking,
-                        room=available_room,
-                        room_type_category=room_type,
-                        guests_count=guests_count,
-                        check_in_date=check_in,
-                        check_out_date=check_out,
-                        price_per_night=avg_nightly,
-                        total_price=room_total,
-                        services_total=services_total,
-                        ancillary_services=services,
+                        booking=booking, room=available_room,
+                        room_type_category=room_type, guests_count=guests_count,
+                        check_in_date=check_in, check_out_date=check_out,
+                        price_per_night=avg_nightly, total_price=room_total,
+                        services_total=services_total, ancillary_services=services,
                         special_requests=data.get('special_requests', '') or '',
                     )
 
                 discount = apply_promotion(
-                    code=promo_code,
-                    hotel=hotel,
-                    user=user,
-                    booking=booking,
-                    subtotal=booking_subtotal,
+                    code=promo_code, hotel=hotel, user=user,
+                    booking=booking, subtotal=booking_subtotal,
                 ) if promo_code else Decimal('0.00')
 
                 booking.guests_count = total_guests
@@ -592,5 +971,4 @@ class BookingSerializer(serializers.ModelSerializer):
 
             order.total_amount = total_order_amount
             order.save(update_fields=['total_amount'])
-
         return order
