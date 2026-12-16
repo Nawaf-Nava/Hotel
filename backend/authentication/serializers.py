@@ -125,7 +125,10 @@ class UserSerializer(serializers.ModelSerializer):
             'profile_picture', 'date_joined', 'created_at', 'updated_at',
             'assigned_hotel', 'assigned_hotel_name'
         ]
-        read_only_fields = ['id', 'date_joined', 'created_at', 'updated_at', 'role', 'assigned_hotel_name']
+        read_only_fields = [
+            'id', 'date_joined', 'created_at', 'updated_at', 'role',
+            'assigned_hotel', 'assigned_hotel_name', 'is_active'
+        ]
 
     def get_assigned_hotel_name(self, obj):
         """Get the name of the assigned hotel (for staff) or managed hotel (for managers)"""
@@ -142,8 +145,19 @@ class UserSerializer(serializers.ModelSerializer):
 
     def validate_email(self, value):
         """Check if email is already registered by another user"""
-        if User.objects.filter(email=value).exists():
+        queryset = User.objects.filter(email=value)
+        if self.instance is not None:
+            queryset = queryset.exclude(pk=self.instance.pk)
+        if queryset.exists():
             raise serializers.ValidationError("This email is already registered.")
+        return value
+
+    def validate_username(self, value):
+        queryset = User.objects.filter(username=value)
+        if self.instance is not None:
+            queryset = queryset.exclude(pk=self.instance.pk)
+        if queryset.exists():
+            raise serializers.ValidationError("A user with that username already exists.")
         return value
 
 
@@ -156,18 +170,21 @@ class PasswordChangeSerializer(serializers.Serializer):
     confirm_new_password = serializers.CharField(write_only=True)
 
     def validate_new_password(self, value):
-        validate_password(value)
+        validate_password(value, self.instance)
         return value
 
     def validate(self, data):
         if data['new_password'] != data['confirm_new_password']:
             raise serializers.ValidationError({"password": "New passwords must match."})
+        if self.instance and not self.instance.check_password(data['current_password']):
+            raise serializers.ValidationError({"current_password": "Current password is incorrect."})
+        if self.instance and self.instance.check_password(data['new_password']):
+            raise serializers.ValidationError(
+                {"new_password": "New password must be different from current password."}
+            )
         return data
 
     def update(self, instance, validated_data):
-        if not instance.check_password(validated_data['current_password']):
-            raise serializers.ValidationError({"current_password": "Current password is incorrect."})
-
         instance.set_password(validated_data['new_password'])
         instance.last_password_change = timezone.now()
         instance.save(update_fields=['password', 'last_password_change'])
@@ -235,11 +252,27 @@ class AdminUserRegistrationSerializer(serializers.ModelSerializer):
             'assigned_hotel': {'required': False},
         }
 
+    ALLOWED_ROLES = {'staff', 'manager', 'admin'}
+
     def validate(self, attrs):
-        """Validate that passwords match"""
+        """Validate that passwords match and role is permitted"""
         if attrs['password'] != attrs['password2']:
             raise serializers.ValidationError(
                 {"password": "Password fields didn't match."}
+            )
+
+        role = attrs.get('role') or 'staff'
+        if role not in self.ALLOWED_ROLES:
+            raise serializers.ValidationError(
+                {"role": "Role must be one of: staff, manager, admin."}
+            )
+        attrs['role'] = role
+
+        request = self.context.get('request')
+        actor = getattr(request, 'user', None) if request else None
+        if role == 'admin' and actor is not None and not actor.is_superuser:
+            raise serializers.ValidationError(
+                {"role": "Only a superuser can create administrator accounts."}
             )
         return attrs
 
@@ -251,14 +284,14 @@ class AdminUserRegistrationSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         """Create and return a new user"""
-        # Remove password2 as it's not needed for user creation
         validated_data.pop('password2')
-        # Create user with the validated data
-        role = validated_data.pop('role', 'guest')
-        if not role:
-            role = 'guest'
+        role = validated_data.pop('role', 'staff') or 'staff'
         assigned_hotel = validated_data.pop('assigned_hotel', None)
-        user = User.objects.create_user(role=role, assigned_hotel=assigned_hotel, **validated_data)
+        # Keep Django's is_staff flag consistent with the RBAC role.
+        validated_data['is_staff'] = role in {'staff', 'manager', 'admin'}
+        user = User.objects.create_user(
+            role=role, assigned_hotel=assigned_hotel, **validated_data
+        )
         return user
 
 

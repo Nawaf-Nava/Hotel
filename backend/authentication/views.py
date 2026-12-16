@@ -165,14 +165,25 @@ class LoginAPIView(APIView):
                 status=status.HTTP_401_UNAUTHORIZED
             )
 
+        # Check database-backed lockout (works even if cache is flushed)
+        if user.is_account_locked():
+            LoginAttemptTracker.record_failed_attempt(username)
+            return Response(
+                {
+                    "error": "Account is temporarily locked due to multiple failed login attempts",
+                    "locked_until": user.account_locked_until.strftime('%Y-%m-%d %H:%M:%S UTC'),
+                    "message": f"Please try again after {LoginAttemptTracker.LOCKOUT_DURATION} minutes"
+                },
+                status=status.HTTP_403_FORBIDDEN
+            )
+
         # Check if account is active
         if not user.is_active:
             # Audit log: login attempt on disabled account
             AuditLogger.log_login_failed(request, username, reason='Account is disabled')
-
             return Response(
-                {"error": "Account is disabled"},
-                status=status.HTTP_403_FORBIDDEN
+                {"error": "Incorrect username or password"},
+                status=status.HTTP_401_UNAUTHORIZED
             )
 
         # Check if guest email is verified
@@ -190,14 +201,13 @@ class LoginAPIView(APIView):
         authenticated_user = authenticate(username=username, password=password)
 
         if authenticated_user is not None:
-            # Successful login - reset Redis tracking
+            # Successful password authentication - reset tracking
             LoginAttemptTracker.reset_attempts(username)
 
             # Also clear database tracking for consistency
             user.failed_login_attempts = 0
             user.account_locked_until = None
-            user.last_login = timezone.now()
-            user.save(update_fields=['failed_login_attempts', 'account_locked_until', 'last_login'])
+            user.save(update_fields=['failed_login_attempts', 'account_locked_until'])
 
             # Check if 2FA is enabled for this user
             if user.two_factor_enabled and user.two_factor_confirmed:
@@ -213,6 +223,9 @@ class LoginAPIView(APIView):
                     },
                     status=status.HTTP_200_OK
                 )
+
+            user.last_login = timezone.now()
+            user.save(update_fields=['last_login'])
 
             # Audit log: successful login
             AuditLogger.log_login_success(request, user)
@@ -339,6 +352,7 @@ class UserProfileAPIView(APIView):
         serializer = UserSerializer(user, data=request.data, partial=True)
         if serializer.is_valid():
             serializer.save()
+            AuditLogger.log_profile_update(request, user, changed_fields)
             profile_updated.send(
                 sender=self.__class__,
                 user = user,
@@ -360,7 +374,8 @@ class PasswordChangeAPIView(APIView):
         serializer = PasswordChangeSerializer(instance=user, data=request.data)
         if serializer.is_valid():
             serializer.save()
-            update_session_auth_hash(request, request.user) 
+            update_session_auth_hash(request, request.user)
+            AuditLogger.log_password_change(request, user)
             profile_updated.send(
                 sender=self.__class__,
                 user = user,
@@ -422,7 +437,10 @@ class PasswordResetRequestAPIview(APIView):
                 status=status.HTTP_200_OK,
             )
         except Exception as e:
-            print(f"Error sending password reset email: {user.email}: {e}")
+            import logging
+            logging.getLogger(__name__).error(
+                "Error sending password reset email to %s: %s", user.email, e
+            )
             return Response(
                 {"error": "Error sending password reset email"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -464,7 +482,8 @@ class PasswordResetConfirmAPIview(APIView):
                 if not user.is_active:
                     user.is_active = True
                     user.save()
-                
+
+                AuditLogger.log_password_change(request, user)
                 profile_updated.send(
                     sender=self.__class__,
                     user = user,
@@ -484,7 +503,10 @@ class PasswordResetConfirmAPIview(APIView):
                 )
 
             except Exception as e:
-                print(f"Error resetting password for user {uid}: {e}")
+                import logging
+                logging.getLogger(__name__).error(
+                    "Error resetting password for user %s: %s", uid, e
+                )
                 return Response(
                     {'error': 'An unexpected error occurred during password change.'},
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -671,17 +693,28 @@ class AdminUserListAPIView(APIView):
                 request.data._mutable = True
             request.data['role'] = 'staff'
 
-            # Validate hotel assignment
+            # Managers must assign new staff to one of their managed hotels.
+            # Otherwise an unassigned staff account would gain access to all hotels.
             assigned_hotel_id = request.data.get('assigned_hotel')
-            if assigned_hotel_id:
-                managed_hotels = self.get_managed_hotels(request.user)
-                if not managed_hotels.filter(id=assigned_hotel_id).exists():
-                    return Response(
-                        {"error": "You can only assign staff to hotels you manage."},
-                        status=status.HTTP_403_FORBIDDEN
-                    )
+            if not assigned_hotel_id:
+                return Response(
+                    {"error": "Staff must be assigned to a hotel you manage."},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+            managed_hotels = self.get_managed_hotels(request.user)
+            try:
+                managed_hotel_ids = {str(h.id) for h in managed_hotels}
+            except Exception:
+                managed_hotel_ids = set()
+            if str(assigned_hotel_id) not in managed_hotel_ids:
+                return Response(
+                    {"error": "You can only assign staff to hotels you manage."},
+                    status=status.HTTP_403_FORBIDDEN
+                )
 
-        serializer = AdminUserRegistrationSerializer(data=request.data)
+        serializer = AdminUserRegistrationSerializer(
+            data=request.data, context={'request': request}
+        )
         if serializer.is_valid():
             user = serializer.save()
             admin_action_performed.send(
@@ -744,16 +777,18 @@ class AdminUserDetailAPIView(APIView):
                     {"error": "Managers cannot change user roles."},
                     status=status.HTTP_403_FORBIDDEN
                 )
-            # Validate hotel assignment change
+            # Validate hotel assignment change. A manager may not unassign a
+            # staff member (which would grant broad access) or move them to a
+            # hotel the manager does not control.
             if 'assigned_hotel' in request.data:
                 new_hotel_id = request.data.get('assigned_hotel')
-                if new_hotel_id:
-                    managed_hotels = self.get_managed_hotels(request.user)
-                    if not managed_hotels.filter(id=new_hotel_id).exists():
-                        return Response(
-                            {"error": "You can only assign staff to hotels you manage."},
-                            status=status.HTTP_403_FORBIDDEN
-                        )
+                managed_hotels = self.get_managed_hotels(request.user)
+                managed_hotel_ids = {str(h.id) for h in managed_hotels}
+                if not new_hotel_id or str(new_hotel_id) not in managed_hotel_ids:
+                    return Response(
+                        {"error": "You can only assign staff to hotels you manage."},
+                        status=status.HTTP_403_FORBIDDEN
+                    )
 
         if target_user.id == request.user.id and 'is_active' in request.data:
             return Response({"error": "You cannot deactivate your own account."}, status=status.HTTP_400_BAD_REQUEST)
@@ -768,8 +803,17 @@ class AdminUserDetailAPIView(APIView):
                 target_user.is_staff = False
 
         if 'password' in request.data:
-            target_user.set_password(request.data['password'])
-            target_user.save()
+            new_password = request.data.get('password')
+            if not new_password:
+                return Response({"error": "Password cannot be empty."}, status=status.HTTP_400_BAD_REQUEST)
+            try:
+                validate_password(new_password, user=target_user)
+            except ValidationError as exc:
+                return Response({"password": list(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
+            target_user.set_password(new_password)
+            target_user.last_password_change = timezone.now()
+            target_user.save(update_fields=['password', 'last_password_change'])
+            AuditLogger.log_password_change(request, target_user)
             admin_action_performed.send(
                 sender=self.__class__,
                 actor=request.user,
@@ -781,18 +825,21 @@ class AdminUserDetailAPIView(APIView):
         # US-18: Admin can change roles and activate/deactivate
         serializer = AdminUserUpdateSerializer(target_user, data=request.data, partial=True)
         if serializer.is_valid():
-            serializer.save()
+            updated_user = serializer.save()
+            # Keep is_staff consistent with the selected role
+            updated_user.is_staff = updated_user.role in ['staff', 'manager', 'admin']
+            updated_user.save(update_fields=['is_staff'])
 
             # Log what changed
             changed_fields = list(request.data.keys())
             admin_action_performed.send(
                 sender=self.__class__,
                 actor=request.user,
-                target_user=target_user,
-                description=f'Updated user profile for {target_user.username}. Changed fields: {changed_fields}'
+                target_user=updated_user,
+                description=f'Updated user profile for {updated_user.username}. Changed fields: {changed_fields}'
             )
 
-            return Response(serializer.data, status=status.HTTP_200_OK)
+            return Response(UserSerializer(updated_user).data, status=status.HTTP_200_OK)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     def delete(self, request, user_id):
@@ -951,7 +998,28 @@ class TwoFactorVerifyAPIView(APIView):
         try:
             user = User.objects.get(id=user_id)
         except User.DoesNotExist:
+            two_factor.invalidate_temp_token(temp_token)
             return Response({"error": "User not found."}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Re-check account security state before completing login
+        if not user.is_active:
+            two_factor.invalidate_temp_token(temp_token)
+            return Response({"error": "Account is disabled"}, status=status.HTTP_403_FORBIDDEN)
+        if user.is_account_locked() or LoginAttemptTracker.is_locked(user.username)['locked']:
+            two_factor.invalidate_temp_token(temp_token)
+            return Response(
+                {"error": "Account is temporarily locked due to multiple failed login attempts"},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        if user.role == 'guest' and not user.email_verified:
+            two_factor.invalidate_temp_token(temp_token)
+            return Response(
+                {"error": "Please verify your email before logging in."},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        if not (user.two_factor_enabled and user.two_factor_confirmed):
+            two_factor.invalidate_temp_token(temp_token)
+            return Response({"error": "Two-factor authentication is not enabled."}, status=status.HTTP_400_BAD_REQUEST)
 
         # Verify the code based on method
         verified = False
@@ -976,8 +1044,13 @@ class TwoFactorVerifyAPIView(APIView):
                 "remaining_attempts": remaining
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        # Success - invalidate temp token
+        # Success - invalidate temp token and finalize login state
         two_factor.invalidate_temp_token(temp_token)
+        LoginAttemptTracker.reset_attempts(user.username)
+        user.failed_login_attempts = 0
+        user.account_locked_until = None
+        user.last_login = timezone.now()
+        user.save(update_fields=['failed_login_attempts', 'account_locked_until', 'last_login'])
 
         # Audit log: successful login
         AuditLogger.log_login_success(request, user)

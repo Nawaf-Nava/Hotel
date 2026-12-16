@@ -21,12 +21,20 @@ from django.contrib import admin
 from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
+from django.http import JsonResponse
 from authentication import views as auth_views
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
+
+def health_check(request):
+    """Liveness endpoint for container orchestration (no sensitive data)."""
+    return JsonResponse({'status': 'ok'})
+
+
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('health/', health_check, name='health-check'),
 
     # Dashboard
     path('', auth_views.dashboard, name='dashboard'),
@@ -54,7 +62,16 @@ urlpatterns = [
     # Payments API
     path('api/payments/', include('payments.urls')),
 
-    # Core API (Notifications)
+    # Restaurants & Room Service API
+    path('api/restaurants/', include('restaurants.urls')),
+
+    # Extra / guest services API
+    path('api/guest-services/', include('guest_services.urls')),
+
+    # Staff, departments, positions and shift scheduling API
+    path('api/staff/', include('staff.urls')),
+
+    # Core API (Notifications, Audit Logs)
     path('api/', include('core.urls')),
 
     # API Schema

@@ -2,7 +2,7 @@
 # -> Ismail Wasiu Abdul Samad, UWE ID: 24050765
 
 import uuid
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from datetime import date, timedelta
 from django.db import models
 from django.conf import settings
@@ -82,15 +82,26 @@ class Payment(models.Model):
         return True
 
     def process_refund(self, amount, reason, staff_user=None):
-        """Process a refund"""
-        if amount > (self.amount - self.refund_amount):
+        """Process a (partial) refund against the remaining refundable amount."""
+        try:
+            amount = Decimal(str(amount)).quantize(Decimal('0.01'))
+        except (InvalidOperation, TypeError, ValueError):
+            raise ValueError("Invalid refund amount")
+        if amount <= 0:
+            raise ValueError("Refund amount must be positive")
+        remaining = (Decimal(self.amount) - Decimal(self.refund_amount or 0)).quantize(
+            Decimal('0.01')
+        )
+        if amount > remaining:
             raise ValueError("Refund amount exceeds available amount")
 
-        self.refund_amount += Decimal(str(amount))
+        self.refund_amount = (Decimal(self.refund_amount or 0) + amount).quantize(
+            Decimal('0.01')
+        )
         self.refund_reason = reason
         self.refunded_at = timezone.now()
 
-        if self.refund_amount >= self.amount:
+        if self.refund_amount >= Decimal(self.amount):
             self.status = 'refunded'
         else:
             self.status = 'partially_refunded'
@@ -106,13 +117,15 @@ class Payment(models.Model):
             for p in booking.payments.filter(status__in=['completed', 'partially_refunded'])
         )
 
-        if total_paid >= booking.total_price:
+        if total_paid >= booking.total_price and total_paid > 0:
             booking.payment_status = 'paid'
         elif total_paid > 0:
             booking.payment_status = 'partial'
+        elif booking.payments.filter(status__in=['refunded', 'partially_refunded']).exists():
+            booking.payment_status = 'refunded'
         else:
             booking.payment_status = 'pending'
-        booking.save()
+        booking.save(update_fields=['payment_status'])
 
 
 class Invoice(models.Model):
@@ -233,6 +246,8 @@ class InvoiceItem(models.Model):
         ('late_checkout', 'Late Checkout'),
         ('damage_charge', 'Damage Charge'),
         ('minibar', 'Minibar'),
+        ('restaurant', 'Restaurant Charge'),
+        ('extra_service', 'Extra Service'),
         ('other', 'Other'),
     ]
 
@@ -252,11 +267,18 @@ class InvoiceItem(models.Model):
         blank=True,
         related_name='invoice_items'
     )
+    # Traceability back to the originating order/service request so a reversal
+    # can remove exactly the line that was added.
+    source_type = models.CharField(max_length=40, blank=True, default='')
+    source_id = models.PositiveBigIntegerField(null=True, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['item_type', 'created_at']
+        indexes = [
+            models.Index(fields=['source_type', 'source_id']),
+        ]
 
     def __str__(self):
         return f"{self.description} - {self.total_price}"
@@ -286,10 +308,15 @@ class BookingServiceCharge(models.Model):
         blank=True,
         related_name='added_service_charges'
     )
+    source_type = models.CharField(max_length=40, blank=True, default='')
+    source_id = models.PositiveBigIntegerField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['source_type', 'source_id']),
+        ]
 
     def __str__(self):
         return f"{self.service_name} x{self.quantity} - {self.booking.booking_reference}"
@@ -346,23 +373,36 @@ class CancellationFee(models.Model):
         - Less than 72 hours (3 days) before check-in: 100% of first night
         - No-show: 100% of entire booking value
         """
-        from hotels.services.pricing_calculator import PricingCalculator
+        from bookings.pricing import calculate_room_stay_price
 
         check_in_date = booking.check_in_date
         cancellation_date = timezone.now()
         days_before = (check_in_date - cancellation_date.date()).days
 
-        # Get first night rate
-        calculator = PricingCalculator()
+        # Get first night rate (multi-room aware, server-side pricing)
+        first_night_rate = None
         try:
-            pricing = calculator.calculate_price(
-                room_id=booking.room.id,
-                check_in=booking.check_in_date,
-                check_out=booking.check_in_date + timedelta(days=1)
-            )
-            first_night_rate = Decimal(str(pricing.get('total_price', 0)))
+            first_room = None
+            booking_room = booking.booking_rooms.first()
+            if booking_room:
+                first_room = booking_room.room
+            elif booking.room:
+                first_room = booking.room
+            if first_room:
+                first_night_rate, _ = calculate_room_stay_price(
+                    first_room,
+                    check_in_date,
+                    check_in_date + timedelta(days=1),
+                )
         except Exception:
-            first_night_rate = booking.total_price / booking.number_of_nights if booking.number_of_nights > 0 else booking.total_price
+            first_night_rate = None
+
+        if first_night_rate is None:
+            first_night_rate = (
+                booking.total_price / booking.number_of_nights
+                if booking.number_of_nights > 0
+                else booking.total_price
+            )
 
         total_booking_value = booking.total_price
 

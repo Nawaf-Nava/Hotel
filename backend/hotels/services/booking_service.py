@@ -64,15 +64,27 @@ class BookingService:
         if bed_size:
             rooms = rooms.filter(bed_size=bed_size)
 
-        # Exclude rooms with conflicting bookings
-        conflicting_bookings = Booking.objects.filter(
+        # Exclude rooms with conflicting bookings. Check both legacy direct
+        # booking.room bookings and multi-room BookingRoom entries.
+        from bookings.models import Booking, BookingRoom
+
+        direct_conflicts = Booking.objects.filter(
             hotel=hotel,
             status__in=['confirmed', 'checked_in'],
             check_in_date__lt=check_out,
-            check_out_date__gt=check_in
+            check_out_date__gt=check_in,
+            room__isnull=False,
         ).values_list('room_id', flat=True)
 
-        available_rooms = rooms.exclude(id__in=conflicting_bookings)
+        room_entry_conflicts = BookingRoom.objects.filter(
+            booking__status__in=['confirmed', 'checked_in'],
+            check_in_date__lt=check_out,
+            check_out_date__gt=check_in,
+        ).values_list('room_id', flat=True)
+
+        available_rooms = rooms.exclude(
+            id__in=list(direct_conflicts) + list(room_entry_conflicts)
+        )
 
         return list(available_rooms.select_related('view', 'gallery', 'room_type'))
 
@@ -97,42 +109,28 @@ class BookingService:
         guests_count: int = 1,
         special_requests: str = '',
         promo_code: Optional[str] = None,
-        payment_method: str = '',
         guests_info: Optional[List[Dict]] = None
     ) -> Dict[str, Any]:
         """
-        Create a new booking with price calculation.
-
-        Args:
-            user: User making the booking
-            hotel: Hotel for the booking
-            room: Room to book
-            check_in: Check-in date
-            check_out: Check-out date
-            guests_count: Number of guests
-            special_requests: Any special requests
-            promo_code: Optional promotional code
-            payment_method: Payment method
-            guests_info: Optional list of guest information dicts
-
-        Returns:
-            Dictionary with booking and pricing information
+        Create a new booking with server-side price calculation.
         """
+        if check_out <= check_in:
+            raise ValueError('Check-out date must be after check-in date')
+        if room.hotel_id != hotel.id:
+            raise ValueError('Room does not belong to the selected hotel')
+        if guests_count < 1 or guests_count > (room.max_occupancy or guests_count):
+            raise ValueError('Guest count exceeds room capacity')
+
         # Check availability
         if not self.check_room_availability(room, check_in, check_out):
             raise ValueError('Room is not available for the selected dates')
 
-        # Calculate booking advance days for early bird promotions
-        booking_advance_days = (check_in - date.today()).days
-
-        # Calculate price
+        # Calculate price using the configured pricing rules
         pricing = self.pricing_calculator.calculate_room_price(
             room=room,
             check_in=check_in,
             check_out=check_out,
-            number_of_rooms=1,
-            promo_code=promo_code,
-            booking_advance_days=booking_advance_days
+            number_of_rooms=1
         )
 
         # Create booking
@@ -147,8 +145,7 @@ class BookingService:
             total_price=pricing['total_price'],
             promo_code=promo_code or '',
             special_requests=special_requests,
-            payment_method=payment_method,
-            status='pending'
+            status='confirmed',
         )
 
         # Create guest records if provided
@@ -176,12 +173,10 @@ class BookingService:
         }
 
     def confirm_booking(self, booking: Booking) -> bool:
-        """Confirm a pending booking."""
-        if booking.status != 'pending':
+        """Confirm a booking (payments are processed at booking time)."""
+        if booking.status != 'confirmed':
             raise ValueError(f'Cannot confirm booking with status: {booking.status}')
 
-        booking.status = 'confirmed'
-        booking.save()
         return True
 
     def check_in(
@@ -276,11 +271,19 @@ class BookingService:
 
     def get_current_occupancy(self, hotel: Hotel) -> Dict[str, Any]:
         """Get current occupancy statistics for a hotel."""
+        from bookings.models import BookingRoom
+
         total_rooms = Room.objects.filter(hotel=hotel, is_active=True).count()
-        occupied_rooms = Booking.objects.filter(
+        direct_occupied = Booking.objects.filter(
             hotel=hotel,
-            status='checked_in'
-        ).count()
+            status='checked_in',
+            room__isnull=False,
+        ).values_list('room_id', flat=True)
+        room_entries = BookingRoom.objects.filter(
+            booking__hotel=hotel,
+            booking__status='checked_in',
+        ).values_list('room_id', flat=True)
+        occupied_rooms = len(set(direct_occupied) | set(room_entries))
 
         occupancy_rate = (occupied_rooms / total_rooms * 100) if total_rooms > 0 else 0
 

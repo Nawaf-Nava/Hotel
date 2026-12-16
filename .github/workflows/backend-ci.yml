@@ -5,25 +5,23 @@ on:
     branches: [ development, staging, main ]
     paths:
       - 'backend/**'
-      - 'Pipfile'
-      - 'Pipfile.lock'
+      - 'requirements*.txt'
+      - 'backend/requirements*.txt'
       - '.github/workflows/backend-ci.yml'
   pull_request:
     branches: [ development, staging, main ]
     paths:
       - 'backend/**'
-      - 'Pipfile'
-      - 'Pipfile.lock'
+      - 'backend/requirements*.txt'
       - '.github/workflows/backend-ci.yml'
 
 env:
-  PYTHON_VERSION: '3.13'
+  PYTHON_VERSION: '3.12'
 
 jobs:
   lint:
-    name: Lint & Code Quality
+    name: Lint & Static Analysis
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -32,36 +30,27 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-
-      - name: Cache Pipenv virtualenv
-        uses: actions/cache@v4
-        with:
-          path: ~/.local/share/virtualenvs
-          key: ${{ runner.os }}-pipenv-${{ hashFiles('**/Pipfile.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-pipenv-
-
-      - name: Install pipenv
-        run: |
-          python -m pip install --upgrade pip
-          pip install pipenv
+          cache: 'pip'
+          cache-dependency-path: backend/requirements-dev.txt
 
       - name: Install dependencies
         run: |
-          pipenv install --dev --system --deploy
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements-dev.txt
 
-      - name: Run Black (code formatter check)
+      - name: Run Flake8 (syntax errors and undefined names fail the build)
+        run: flake8 backend/ --select=E9,F63,F7,F82 --exclude=migrations,__pycache__
+
+      - name: Run Black check (advisory)
         run: black --check backend/
         continue-on-error: true
 
-      - name: Run Flake8 (linting)
-        run: flake8 backend/ --max-line-length=120 --exclude=migrations,__pycache__,venv
-        continue-on-error: true
+      - name: Run Bandit (SAST - medium/high severity fail the build)
+        run: bandit -r backend/ -x backend/*/migrations,backend/**/tests.py -ll -ii
 
   test:
     name: Run Tests
     runs-on: ubuntu-latest
-
     services:
       postgres:
         image: postgres:15
@@ -72,32 +61,28 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
+          --health-cmd pg_isready --health-interval 10s
+          --health-timeout 5s --health-retries 5
       redis:
         image: redis:alpine
         ports:
           - 6379:6379
         options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
+          --health-cmd "redis-cli ping" --health-interval 10s
+          --health-timeout 5s --health-retries 5
     env:
       DEBUG: 'False'
-      SECRET_KEY: 'test-secret-key-for-ci'
+      SECRET_KEY: 'test-secret-key-for-ci-with-at-least-fifty-characters-long-123456'
+      JWT_SECRET_KEY: 'test-jwt-secret-key-for-ci-with-at-least-fifty-characters-123456'
+      FIELD_ENCRYPTION_KEY: 'rIFQaW9d68pdTqlqRFx3h4ctUKPP2e6o6tSprLOv8To='
       RDS_DB_NAME: test_hotel_db
       RDS_USERNAME: postgres
       RDS_PASSWORD: postgres
       RDS_HOST: localhost
       RDS_PORT: 5432
       REDIS_URL: redis://localhost:6379/0
-      ALLOWED_HOSTS: localhost,127.0.0.1
-
+      ALLOWED_HOSTS: localhost,127.0.0.1,testserver
+      SECURE_SSL_REDIRECT: 'False'
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -106,41 +91,33 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-
-      - name: Cache Pipenv virtualenv
-        uses: actions/cache@v4
-        with:
-          path: ~/.local/share/virtualenvs
-          key: ${{ runner.os }}-pipenv-${{ hashFiles('**/Pipfile.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-pipenv-
-
-      - name: Install pipenv
-        run: |
-          python -m pip install --upgrade pip
-          pip install pipenv
+          cache: 'pip'
+          cache-dependency-path: backend/requirements-dev.txt
 
       - name: Install dependencies
         run: |
-          pipenv install --dev --system --deploy
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements-dev.txt
+
+      - name: Run Django system checks
+        working-directory: backend
+        run: python manage.py check
 
       - name: Run migrations
         working-directory: backend
         run: python manage.py migrate --noinput
 
-      - name: Run tests with pytest
-        working-directory: backend
-        run: pytest --verbose --tb=short || echo "No tests found - skipping"
-        continue-on-error: true
-
       - name: Check for missing migrations
         working-directory: backend
         run: python manage.py makemigrations --check --dry-run
 
+      - name: Run tests with pytest
+        working-directory: backend
+        run: pytest --tb=short -q --no-cov
+
   security:
     name: Security Checks
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -149,31 +126,27 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-
-      - name: Cache Pipenv virtualenv
-        uses: actions/cache@v4
-        with:
-          path: ~/.local/share/virtualenvs
-          key: ${{ runner.os }}-pipenv-${{ hashFiles('**/Pipfile.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-pipenv-
-
-      - name: Install pipenv
-        run: |
-          python -m pip install --upgrade pip
-          pip install pipenv
+          cache: 'pip'
+          cache-dependency-path: backend/requirements-dev.txt
 
       - name: Install dependencies
         run: |
-          pipenv install --dev --system --deploy
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements-dev.txt
 
-      - name: Run Django security checks
+      - name: Run Django deployment checks (fail on errors)
         working-directory: backend
         run: python manage.py check --deploy --fail-level ERROR
         env:
-          SECRET_KEY: 'test-secret-key-for-ci-with-at-least-fifty-characters-long'
           DEBUG: 'False'
+          SECRET_KEY: 'test-secret-key-for-ci-with-at-least-fifty-characters-long-123456'
+          JWT_SECRET_KEY: 'test-jwt-secret-key-for-ci-with-at-least-fifty-characters-123456'
+          FIELD_ENCRYPTION_KEY: 'rIFQaW9d68pdTqlqRFx3h4ctUKPP2e6o6tSprLOv8To='
+          ALLOWED_HOSTS: 'example.com'
+          SECURE_SSL_REDIRECT: 'True'
+          USE_X_FORWARDED_PROTO: 'True'
+          DB_ENGINE: 'django.db.backends.sqlite3'
+          RDS_DB_NAME: ':memory:'
 
-      - name: Check for known security vulnerabilities
-        run: pipenv check
-        continue-on-error: true
+      - name: Audit Python dependencies (fail on known vulnerabilities)
+        run: pip-audit -r backend/requirements.txt --strict

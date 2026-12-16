@@ -1,0 +1,45 @@
+# Production override with TLS termination (nginx reverse proxy) and hardened settings.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+# Requires TLS certificates mounted at ./nginx/certs/fullchain.pem and privkey.pem.
+services:
+  backend:
+    environment:
+      DEBUG: "False"
+      SECURE_SSL_REDIRECT: "True"
+      USE_X_FORWARDED_PROTO: "True"
+    ports: []
+
+  frontend:
+    ports: []
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: hms_proxy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+    depends_on:
+      - backend
+      - frontend
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:size=32m
+      - /var/run:size=8m
+      - /tmp:size=8m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    networks:
+      - edge
+
+  db:
+    ports: []
+  redis:
+    ports: []

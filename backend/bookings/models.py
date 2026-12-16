@@ -1,3 +1,4 @@
+from decimal import Decimal
 # Edited By
 # -> Ahmed Looth Adam, UWE ID: 24050761
 
@@ -74,6 +75,7 @@ class Booking(models.Model):
     ]
 
     PAYMENT_STATUS_CHOICES = [
+        ('pending', 'Pending'),
         ('paid', 'Paid'),
         ('partial', 'Partial'),
         ('refunded', 'Refunded'),
@@ -402,9 +404,18 @@ class BookingRoom(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.room_type_category and self.room:
-            self.room_type_category = self.room.room_type.category if self.room.room_type else ''
+            self.room_type_category = self.room.room_type_category or ''
         if not self.price_per_night and self.room:
-            self.price_per_night = self.room.price_per_night
+            try:
+                from bookings.pricing import calculate_room_stay_price
+                check_in = self.check_in_date or (self.booking.check_in_date if self.booking else None)
+                check_out = self.check_out_date or (self.booking.check_out_date if self.booking else None)
+                if check_in and check_out and check_out > check_in:
+                    _, self.price_per_night = calculate_room_stay_price(self.room, check_in, check_out)
+                else:
+                    self.price_per_night = Decimal('0.00')
+            except Exception:
+                self.price_per_night = Decimal('0.00')
         # Use booking dates as defaults if room dates not set
         if self.booking and not self.check_in_date:
             self.check_in_date = self.booking.check_in_date

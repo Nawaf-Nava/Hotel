@@ -3,69 +3,139 @@
 
 from datetime import date, timedelta
 from decimal import Decimal
-from collections import defaultdict
+from collections import Counter
 from django.db.models import Count, Sum, Avg, F, Q
 from django.db.models.functions import TruncDate, TruncMonth, TruncYear, ExtractWeekDay
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.exceptions import ValidationError
 
-from bookings.models import Booking, CheckInRecord
+from bookings.models import Booking, BookingRoom, CheckInRecord
 from hotels.models import Hotel, Room
 from payments.models import Payment, Invoice, BookingServiceCharge
+from core.permissions import is_admin, is_manager, IsAdminOrManagerRole
 
 
 class ReportsViewSet(viewsets.ViewSet):
     """
     Reports & Analytics API
-    Provides occupancy rates, revenue reports, and guest demographics
-    """
-    permission_classes = [IsAuthenticated]
+    Provides occupancy rates, revenue reports, and guest demographics.
 
+    Access is restricted to managers and administrators. Managers may only
+    view data for the hotels they manage; administrators see all hotels.
+    """
+    permission_classes = [IsAuthenticated, IsAdminOrManagerRole]
+
+    # ------------------------------------------------------------------
+    # Scoping / validation helpers
+    # ------------------------------------------------------------------
+    def _hotel_scope(self, request, hotel_id):
+        """
+        Return (allowed_hotels_queryset, selected_hotel_or_None).
+        Raises ValidationError for malformed IDs and returns an empty queryset
+        when a manager requests a hotel they do not manage.
+        """
+        user = request.user
+        if is_admin(user):
+            hotels = Hotel.objects.all()
+        elif is_manager(user):
+            hotels = Hotel.objects.filter(manager=user)
+        else:
+            hotels = Hotel.objects.none()
+
+        if hotel_id in (None, ''):
+            return hotels, None
+
+        try:
+            hotel_pk = int(hotel_id)
+        except (TypeError, ValueError):
+            raise ValidationError({'hotel_id': 'Invalid hotel id.'})
+
+        hotel = hotels.filter(id=hotel_pk).first()
+        if hotel is None:
+            # Do not disclose whether a hotel exists in another manager's scope.
+            raise ValidationError({'hotel_id': 'Hotel not found or access denied.'})
+        return hotels, hotel
+
+    @staticmethod
+    def _parse_date_range(request, default_days):
+        try:
+            end_param = request.query_params.get('end_date')
+            start_param = request.query_params.get('start_date')
+            end_date = date.fromisoformat(end_param) if end_param else date.today()
+            start_date = (
+                date.fromisoformat(start_param)
+                if start_param
+                else end_date - timedelta(days=default_days)
+            )
+        except (TypeError, ValueError):
+            raise ValidationError(
+                {'date': 'Dates must be in YYYY-MM-DD format.'}
+            )
+        if start_date > end_date:
+            raise ValidationError(
+                {'date': 'start_date must be on or before end_date.'}
+            )
+        return start_date, end_date
+
+    @staticmethod
+    def _occupied_room_ids(allowed_hotels, selected_hotel, today):
+        """Return the set of room IDs currently occupied for the scope."""
+        rooms = Room.objects.filter(is_active=True, hotel__in=allowed_hotels)
+        if selected_hotel is not None:
+            rooms = rooms.filter(hotel=selected_hotel)
+        valid_room_ids = set(rooms.values_list('id', flat=True))
+
+        booking_rooms = BookingRoom.objects.filter(
+            booking__status='checked_in',
+            booking__check_in_date__lte=today,
+            booking__check_out_date__gt=today,
+            booking__hotel__in=allowed_hotels,
+        )
+        if selected_hotel is not None:
+            booking_rooms = booking_rooms.filter(booking__hotel=selected_hotel)
+        occupied = set(
+            booking_rooms.values_list('room_id', flat=True)
+        )
+
+        # Legacy bookings that only have the direct `room` FK populated.
+        legacy = Booking.objects.filter(
+            status='checked_in',
+            room__isnull=False,
+            check_in_date__lte=today,
+            check_out_date__gt=today,
+            hotel__in=allowed_hotels,
+        )
+        if selected_hotel is not None:
+            legacy = legacy.filter(hotel=selected_hotel)
+        occupied.update(legacy.values_list('room_id', flat=True))
+        return occupied & valid_room_ids
+
+    # ------------------------------------------------------------------
+    # Endpoints
+    # ------------------------------------------------------------------
     @action(detail=False, methods=['get'])
     def occupancy(self, request):
         """
         Get occupancy rates for hotels
         Query params:
-        - hotel_id: Optional (if not provided, returns aggregate data for all hotels)
+        - hotel_id: Optional (if not provided, returns aggregate data for allowed hotels)
         - start_date: Start of period (default: 30 days ago)
         - end_date: End of period (default: today)
         """
         hotel_id = request.query_params.get('hotel_id')
-        start_date = request.query_params.get('start_date')
-        end_date = request.query_params.get('end_date')
+        start_date, end_date = self._parse_date_range(request, 30)
+        allowed_hotels, selected_hotel = self._hotel_scope(request, hotel_id)
 
-        # Parse dates
-        if end_date:
-            end_date = date.fromisoformat(end_date)
-        else:
-            end_date = date.today()
+        hotel_name = selected_hotel.name if selected_hotel else "All Hotels"
 
-        if start_date:
-            start_date = date.fromisoformat(start_date)
-        else:
-            start_date = end_date - timedelta(days=30)
-
-        # Build hotel filter
-        hotel_filter = {}
-        hotel_name = "All Hotels"
-        if hotel_id:
-            try:
-                hotel = Hotel.objects.get(id=hotel_id)
-                hotel_filter = {'hotel': hotel}
-                hotel_name = hotel.name
-            except Hotel.DoesNotExist:
-                return Response(
-                    {'error': 'Hotel not found'},
-                    status=status.HTTP_404_NOT_FOUND
-                )
-
-        # Get total rooms count
-        room_filter = {'is_active': True}
-        if hotel_id:
-            room_filter['hotel_id'] = hotel_id
-        total_rooms = Room.objects.filter(**room_filter).count()
+        room_filter = {'is_active': True, 'hotel__in': allowed_hotels}
+        if selected_hotel is not None:
+            room_filter['hotel'] = selected_hotel
+        rooms_qs = Room.objects.filter(**room_filter)
+        total_rooms = rooms_qs.count()
 
         if total_rooms == 0:
             return Response({
@@ -81,43 +151,31 @@ class ReportsViewSet(viewsets.ViewSet):
                 'by_hotel': []
             })
 
-        # Get current occupancy (checked_in bookings for today)
         today = date.today()
-        booking_filter = {
-            'check_in_date__lte': today,
-            'check_out_date__gt': today,
-            'status': 'checked_in'
-        }
-        if hotel_id:
-            booking_filter['hotel_id'] = hotel_id
-
-        occupied_rooms = Booking.objects.filter(**booking_filter).count()
-        available_rooms = total_rooms - occupied_rooms
+        occupied_room_ids = self._occupied_room_ids(
+            allowed_hotels, selected_hotel, today
+        )
+        occupied_rooms = len(occupied_room_ids)
+        available_rooms = max(total_rooms - occupied_rooms, 0)
         occupancy_rate = (occupied_rooms / total_rooms) * 100 if total_rooms > 0 else 0
 
         # Occupancy by room type
-        room_types = Room.objects.filter(**room_filter).values('room_type_category').annotate(
-            total=Count('id')
+        room_rows = list(rooms_qs.values('id', 'room_type_category'))
+        type_totals = Counter(row['room_type_category'] for row in room_rows)
+        room_category = {
+            row['id']: row['room_type_category'] for row in room_rows
+        }
+        type_occupied = Counter(
+            room_category[room_id] for room_id in occupied_room_ids
+            if room_id in room_category
         )
 
         by_room_type = []
-        for rt in room_types:
-            room_type = rt['room_type_category']
-            total_of_type = rt['total']
-
-            # Count occupied rooms of this type
-            occupied_filter = {
-                'check_in_date__lte': today,
-                'check_out_date__gt': today,
-                'status': 'checked_in',
-                'room__room_type_category': room_type
-            }
-            if hotel_id:
-                occupied_filter['hotel_id'] = hotel_id
-
-            occupied_of_type = Booking.objects.filter(**occupied_filter).count()
-            type_occupancy = (occupied_of_type / total_of_type) * 100 if total_of_type > 0 else 0
-
+        for room_type, total_of_type in type_totals.items():
+            occupied_of_type = type_occupied.get(room_type, 0)
+            type_occupancy = (
+                (occupied_of_type / total_of_type) * 100 if total_of_type > 0 else 0
+            )
             by_room_type.append({
                 'room_type': room_type or 'Unknown',
                 'total': total_of_type,
@@ -125,19 +183,20 @@ class ReportsViewSet(viewsets.ViewSet):
                 'occupancy_rate': round(type_occupancy, 1)
             })
 
-        # Occupancy by hotel (only when showing all hotels)
+        # Occupancy by hotel (only when showing all hotels in scope)
         by_hotel = []
-        if not hotel_id:
-            hotels = Hotel.objects.filter(is_active=True)
-            for h in hotels:
+        if selected_hotel is None:
+            for h in allowed_hotels.filter(is_active=True):
                 h_total = Room.objects.filter(hotel=h, is_active=True).count()
-                h_occupied = Booking.objects.filter(
-                    hotel=h,
-                    check_in_date__lte=today,
-                    check_out_date__gt=today,
-                    status='checked_in'
-                ).count()
-                h_available = h_total - h_occupied
+                h_room_ids = set(
+                    Room.objects.filter(hotel=h, is_active=True).values_list('id', flat=True)
+                )
+                h_occupied = len(
+                    self._occupied_room_ids(
+                        Hotel.objects.filter(id=h.id), h, today
+                    )
+                )
+                h_available = max(h_total - h_occupied, 0)
                 h_rate = (h_occupied / h_total) * 100 if h_total > 0 else 0
 
                 by_hotel.append({
@@ -167,37 +226,25 @@ class ReportsViewSet(viewsets.ViewSet):
         """
         Get revenue reports
         Query params:
-        - hotel_id: Optional (if not provided, returns aggregate data for all hotels)
+        - hotel_id: Optional (if not provided, returns aggregate data for allowed hotels)
         - start_date: Start of period
         - end_date: End of period
         """
         hotel_id = request.query_params.get('hotel_id')
-        start_date = request.query_params.get('start_date')
-        end_date = request.query_params.get('end_date')
+        start_date, end_date = self._parse_date_range(request, 30)
+        allowed_hotels, selected_hotel = self._hotel_scope(request, hotel_id)
 
-        # Parse dates
-        if end_date:
-            end_date = date.fromisoformat(end_date)
-        else:
-            end_date = date.today()
-
-        if start_date:
-            start_date = date.fromisoformat(start_date)
-        else:
-            start_date = end_date - timedelta(days=30)
-
-        # Build filter
         booking_filter = {
             'status__in': ['confirmed', 'checked_in', 'checked_out', 'completed'],
             'created_at__date__gte': start_date,
-            'created_at__date__lte': end_date
+            'created_at__date__lte': end_date,
+            'hotel__in': allowed_hotels,
         }
-        if hotel_id:
-            booking_filter['hotel_id'] = hotel_id
+        if selected_hotel is not None:
+            booking_filter['hotel'] = selected_hotel
 
         bookings = Booking.objects.filter(**booking_filter)
 
-        # Total revenue and bookings
         totals = bookings.aggregate(
             total_revenue=Sum('total_price'),
             total_bookings=Count('id'),
@@ -208,20 +255,19 @@ class ReportsViewSet(viewsets.ViewSet):
         total_bookings = totals['total_bookings'] or 0
         average_booking_value = float(totals['average_booking_value'] or 0)
 
-        # Pending revenue
         pending_filter = {
             'payment_status': 'pending',
             'created_at__date__gte': start_date,
-            'created_at__date__lte': end_date
+            'created_at__date__lte': end_date,
+            'hotel__in': allowed_hotels,
         }
-        if hotel_id:
-            pending_filter['hotel_id'] = hotel_id
+        if selected_hotel is not None:
+            pending_filter['hotel'] = selected_hotel
 
         pending_revenue = Booking.objects.filter(**pending_filter).aggregate(
             total=Sum('total_price')
         )['total'] or 0
 
-        # Revenue by payment status
         by_payment_status = bookings.values('payment_status').annotate(
             count=Count('id'),
             total=Sum('total_price')
@@ -233,23 +279,35 @@ class ReportsViewSet(viewsets.ViewSet):
             'total': float(item['total'] or 0)
         } for item in by_payment_status]
 
-        # Revenue by room type
-        by_room_type = bookings.values(
-            room_type=F('room__room_type_category')
-        ).annotate(
-            bookings=Count('id'),
-            revenue=Sum('total_price')
-        ).order_by('-revenue')
+        # Revenue by room type, preferring multi-room booking room entries.
+        room_type_totals = {}
+        for booking in bookings.prefetch_related('booking_rooms', 'room'):
+            entries = list(booking.booking_rooms.all())
+            if entries:
+                for br in entries:
+                    key = br.room_type_category or 'Unknown'
+                    room_type_totals[key] = room_type_totals.get(key, Decimal('0')) + br.total_price
+            elif booking.room is not None:
+                key = booking.room.room_type_category or 'Unknown'
+                room_type_totals[key] = (
+                    room_type_totals.get(key, Decimal('0')) + booking.total_price
+                )
+            else:
+                key = 'Unknown'
+                room_type_totals[key] = (
+                    room_type_totals.get(key, Decimal('0')) + booking.total_price
+                )
 
         room_type_data = [{
-            'room_type': item['room_type'] or 'Unknown',
-            'bookings': item['bookings'],
-            'revenue': float(item['revenue'] or 0)
-        } for item in by_room_type]
+            'room_type': room_type,
+            'bookings': 0,
+            'revenue': float(revenue or 0)
+        } for room_type, revenue in sorted(
+            room_type_totals.items(), key=lambda kv: kv[1], reverse=True
+        )]
 
-        # Revenue by hotel (only when showing all hotels)
         by_hotel = []
-        if not hotel_id:
+        if selected_hotel is None:
             hotel_revenue = bookings.values(
                 'hotel__id', 'hotel__name'
             ).annotate(
@@ -259,7 +317,10 @@ class ReportsViewSet(viewsets.ViewSet):
             ).order_by('-revenue')
 
             for item in hotel_revenue:
-                percentage = (float(item['revenue'] or 0) / total_revenue * 100) if total_revenue > 0 else 0
+                percentage = (
+                    (float(item['revenue'] or 0) / total_revenue * 100)
+                    if total_revenue > 0 else 0
+                )
                 by_hotel.append({
                     'id': item['hotel__id'],
                     'name': item['hotel__name'],
@@ -287,45 +348,33 @@ class ReportsViewSet(viewsets.ViewSet):
         """
         Get guest booking patterns and demographics
         Query params:
-        - hotel_id: Optional (if not provided, returns aggregate data)
+        - hotel_id: Optional (if not provided, returns aggregate data for allowed hotels)
         - start_date: Start of period
         - end_date: End of period
         """
         hotel_id = request.query_params.get('hotel_id')
-        start_date = request.query_params.get('start_date')
-        end_date = request.query_params.get('end_date')
+        start_date, end_date = self._parse_date_range(request, 365)
+        allowed_hotels, selected_hotel = self._hotel_scope(request, hotel_id)
 
-        # Parse dates
-        if end_date:
-            end_date = date.fromisoformat(end_date)
-        else:
-            end_date = date.today()
-
-        if start_date:
-            start_date = date.fromisoformat(start_date)
-        else:
-            start_date = end_date - timedelta(days=365)
-
-        # Build filter
         booking_filter = {
             'created_at__date__gte': start_date,
-            'created_at__date__lte': end_date
+            'created_at__date__lte': end_date,
+            'hotel__in': allowed_hotels,
         }
-        if hotel_id:
-            booking_filter['hotel_id'] = hotel_id
+        if selected_hotel is not None:
+            booking_filter['hotel'] = selected_hotel
 
         bookings = Booking.objects.filter(**booking_filter)
         total_bookings = bookings.count()
 
-        # Demographics by nationality (from check-in records)
         checkin_filter = {
             'booking__created_at__date__gte': start_date,
-            'booking__created_at__date__lte': end_date
+            'booking__created_at__date__lte': end_date,
+            'booking__hotel__in': allowed_hotels,
         }
-        if hotel_id:
-            checkin_filter['booking__hotel_id'] = hotel_id
+        if selected_hotel is not None:
+            checkin_filter['booking__hotel'] = selected_hotel
 
-        # Get nationality from check-in records (primary guests only for accurate count)
         by_country = CheckInRecord.objects.filter(
             **checkin_filter,
             guest_type='primary'
@@ -344,7 +393,6 @@ class ReportsViewSet(viewsets.ViewSet):
                 'percentage': round(percentage, 1)
             })
 
-        # If no check-in records, fall back to user country
         if not country_data:
             by_user_country = bookings.values(
                 country=F('user__country')
@@ -353,7 +401,7 @@ class ReportsViewSet(viewsets.ViewSet):
             ).order_by('-count')
 
             for item in by_user_country:
-                if item['country']:  # Only include if country is set
+                if item['country']:
                     percentage = (item['count'] / total_bookings * 100) if total_bookings > 0 else 0
                     country_data.append({
                         'country': item['country'],
@@ -361,7 +409,6 @@ class ReportsViewSet(viewsets.ViewSet):
                         'percentage': round(percentage, 1)
                     })
 
-        # Booking patterns by day of week
         day_of_week_data = bookings.annotate(
             day_of_week=ExtractWeekDay('check_in_date')
         ).values('day_of_week').annotate(
@@ -374,23 +421,15 @@ class ReportsViewSet(viewsets.ViewSet):
             'bookings': item['count']
         } for item in day_of_week_data]
 
-        # Find peak booking day
         peak_day = max(bookings_by_day, key=lambda x: x['bookings'])['day'] if bookings_by_day else None
 
-        # Average length of stay
-        stay_lengths = []
-        for booking in bookings:
-            stay_lengths.append(booking.number_of_nights)
+        stay_lengths = [booking.number_of_nights for booking in bookings]
         avg_stay_length = sum(stay_lengths) / len(stay_lengths) if stay_lengths else 0
 
-        # Repeat guests
         repeat_guests = bookings.values('user').annotate(
             booking_count=Count('id')
         ).filter(booking_count__gt=1).count()
 
-        total_guests = bookings.values('user').distinct().count()
-
-        # Average lead time (days between booking creation and check-in)
         lead_times = []
         for booking in bookings:
             lead_time = (booking.check_in_date - booking.created_at.date()).days
@@ -418,62 +457,44 @@ class ReportsViewSet(viewsets.ViewSet):
         """
         Get dashboard summary for managers
         Query params:
-        - hotel_id: Optional (if not provided, returns aggregate data)
+        - hotel_id: Optional (if not provided, returns aggregate data for allowed hotels)
         """
         hotel_id = request.query_params.get('hotel_id')
-
-        hotel_filter = {}
-        if hotel_id:
-            try:
-                hotel = Hotel.objects.get(id=hotel_id)
-                hotel_filter = {'hotel': hotel}
-            except Hotel.DoesNotExist:
-                return Response(
-                    {'error': 'Hotel not found'},
-                    status=status.HTTP_404_NOT_FOUND
-                )
+        allowed_hotels, selected_hotel = self._hotel_scope(request, hotel_id)
 
         today = date.today()
-        start_of_month = today.replace(day=1)
 
-        # Total bookings and revenue
-        booking_filter = {'status__in': ['confirmed', 'checked_in', 'checked_out', 'completed']}
-        if hotel_id:
-            booking_filter['hotel_id'] = hotel_id
+        booking_filter = {
+            'status__in': ['confirmed', 'checked_in', 'checked_out', 'completed'],
+            'hotel__in': allowed_hotels,
+        }
+        if selected_hotel is not None:
+            booking_filter['hotel'] = selected_hotel
 
         all_bookings = Booking.objects.filter(**booking_filter)
         total_bookings = all_bookings.count()
         total_revenue = all_bookings.aggregate(total=Sum('total_price'))['total'] or 0
 
-        # Active guests (currently checked in)
-        active_filter = {'status': 'checked_in'}
-        if hotel_id:
-            active_filter['hotel_id'] = hotel_id
+        active_filter = {'status': 'checked_in', 'hotel__in': allowed_hotels}
+        if selected_hotel is not None:
+            active_filter['hotel'] = selected_hotel
         active_guests = Booking.objects.filter(**active_filter).aggregate(
             total=Sum('guests_count')
         )['total'] or 0
 
-        # Current occupancy
-        room_filter = {'is_active': True}
-        if hotel_id:
-            room_filter['hotel_id'] = hotel_id
+        room_filter = {'is_active': True, 'hotel__in': allowed_hotels}
+        if selected_hotel is not None:
+            room_filter['hotel'] = selected_hotel
         total_rooms = Room.objects.filter(**room_filter).count()
 
-        occupied_filter = {
-            'check_in_date__lte': today,
-            'check_out_date__gt': today,
-            'status': 'checked_in'
-        }
-        if hotel_id:
-            occupied_filter['hotel_id'] = hotel_id
-        occupied_rooms = Booking.objects.filter(**occupied_filter).count()
-
+        occupied_rooms = len(
+            self._occupied_room_ids(allowed_hotels, selected_hotel, today)
+        )
         occupancy_rate = (occupied_rooms / total_rooms) * 100 if total_rooms > 0 else 0
 
-        # Bookings by status
-        status_filter = {}
-        if hotel_id:
-            status_filter['hotel_id'] = hotel_id
+        status_filter = {'hotel__in': allowed_hotels}
+        if selected_hotel is not None:
+            status_filter['hotel'] = selected_hotel
 
         bookings_by_status = Booking.objects.filter(**status_filter).values('status').annotate(
             count=Count('id')
@@ -489,11 +510,11 @@ class ReportsViewSet(viewsets.ViewSet):
                 'percentage': round(percentage, 1)
             })
 
-        # Top hotels by revenue (only when showing all hotels)
         top_hotels = []
-        if not hotel_id:
+        if selected_hotel is None:
             hotel_stats = Booking.objects.filter(
-                status__in=['confirmed', 'checked_in', 'checked_out', 'completed']
+                status__in=['confirmed', 'checked_in', 'checked_out', 'completed'],
+                hotel__in=allowed_hotels,
             ).values('hotel__id', 'hotel__name').annotate(
                 bookings=Count('id'),
                 revenue=Sum('total_price')
@@ -501,13 +522,13 @@ class ReportsViewSet(viewsets.ViewSet):
 
             for item in hotel_stats:
                 h_id = item['hotel__id']
+                hotel_obj = allowed_hotels.filter(id=h_id).first()
                 h_total_rooms = Room.objects.filter(hotel_id=h_id, is_active=True).count()
-                h_occupied = Booking.objects.filter(
-                    hotel_id=h_id,
-                    check_in_date__lte=today,
-                    check_out_date__gt=today,
-                    status='checked_in'
-                ).count()
+                h_occupied = len(
+                    self._occupied_room_ids(
+                        Hotel.objects.filter(id=h_id), hotel_obj, today
+                    )
+                ) if hotel_obj else 0
                 h_occupancy = (h_occupied / h_total_rooms * 100) if h_total_rooms > 0 else 0
 
                 top_hotels.append({
@@ -537,20 +558,12 @@ class ReportsViewSet(viewsets.ViewSet):
         - hotel_id: Optional (filter by hotel)
         """
         hotel_id = request.query_params.get('hotel_id')
+        allowed_hotels, selected_hotel = self._hotel_scope(request, hotel_id)
 
-        # Build filter
-        filters = {}
-        if hotel_id:
-            try:
-                hotel = Hotel.objects.get(id=hotel_id)
-                filters['booking__hotel'] = hotel
-            except Hotel.DoesNotExist:
-                return Response(
-                    {'error': 'Hotel not found'},
-                    status=status.HTTP_404_NOT_FOUND
-                )
+        filters = {'booking__hotel__in': allowed_hotels}
+        if selected_hotel is not None:
+            filters['booking__hotel'] = selected_hotel
 
-        # Aggregate service charges by service name
         service_data = BookingServiceCharge.objects.filter(
             **filters
         ).values('service_name').annotate(
@@ -566,7 +579,6 @@ class ReportsViewSet(viewsets.ViewSet):
             'total_revenue': float(item['total_revenue'] or 0)
         } for item in service_data]
 
-        # Calculate totals
         total_bookings_with_services = BookingServiceCharge.objects.filter(
             **filters
         ).values('booking').distinct().count()

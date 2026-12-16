@@ -177,18 +177,32 @@ class Room(models.Model):
         return f"{self.hotel.name} - Room {self.room_number}"
 
     def is_available_for_dates(self, check_in, check_out, exclude_booking_id=None):
-        """Check if room is available for the given date range"""
+        """Check if room is available for the given date range.
+
+        Checks both legacy single-room bookings (Booking.room) and multi-room
+        booking entries (BookingRoom), including confirmed and checked-in stays.
+        """
         if not self.is_active or not self.is_available:
             return False
+        if not check_in or not check_out or check_out <= check_in:
+            return False
 
+        from django.db.models import Q
         from bookings.models import Booking
 
         query = Booking.objects.filter(
-            room=self,
-            status='confirmed'
+            status__in=['confirmed', 'checked_in']
         ).filter(
-            check_in_date__lt=check_out,
-            check_out_date__gt=check_in
+            Q(
+                room=self,
+                check_in_date__lt=check_out,
+                check_out_date__gt=check_in,
+            )
+            | Q(
+                booking_rooms__room=self,
+                booking_rooms__check_in_date__lt=check_out,
+                booking_rooms__check_out_date__gt=check_in,
+            )
         )
 
         if exclude_booking_id:
@@ -364,13 +378,18 @@ class AncillaryService(models.Model):
     """Additional services available at the hotel (airport transfer, breakfast, spa, etc.)"""
     SERVICE_TYPE_CHOICES = [
         ('airport_transfer', 'Airport Transfer'),
+        ('transport', 'Transport / Transfer'),
         ('breakfast', 'Breakfast'),
         ('spa', 'Spa Access'),
+        ('jacuzzi', 'Jacuzzi'),
         ('late_checkout', 'Late Checkout'),
         ('parking', 'Parking'),
         ('minibar', 'Minibar'),
         ('laundry', 'Laundry'),
         ('room_service', 'Room Service'),
+        ('tours', 'Tours & Trips'),
+        ('entertainment', 'Entertainment & Activities'),
+        ('special_request', 'Special Guest Request'),
         ('other', 'Other'),
     ]
 

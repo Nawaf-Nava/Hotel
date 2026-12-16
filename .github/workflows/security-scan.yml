@@ -1,0 +1,124 @@
+name: DevSecOps Security Pipeline
+
+on:
+  push:
+    branches: [ development, staging, main ]
+  pull_request:
+    branches: [ development, staging, main ]
+  schedule:
+    - cron: '0 3 * * 1'
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  sonarqube:
+    name: SAST - SonarQube / SonarCloud
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: SonarQube Scan
+        if: ${{ env.SONAR_TOKEN != '' }}
+        uses: SonarSource/sonarqube-scan-action@v3
+        with:
+          args: >
+            -Dsonar.projectKey=secure-hotel-management
+            -Dsonar.sources=backend,frontend/src
+            -Dsonar.exclusions=**/migrations/**,**/node_modules/**,**/dist/**
+      - name: Report SonarQube configuration is optional in forks
+        if: ${{ env.SONAR_TOKEN == '' }}
+        run: echo "SONAR_TOKEN secret not configured; configure SONAR_TOKEN and SONAR_HOST_URL to enable SonarQube SAST."
+
+  dependency-check:
+    name: OWASP Dependency-Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Run OWASP Dependency-Check (Python requirements)
+        uses: dependency-check/Dependency-Check_Action@main
+        with:
+          project: 'Secure Hotel Management System'
+          path: 'backend'
+          format: 'SARIF'
+          args: >
+            --enableExperimental
+            --failOnCVSS 7
+            --suppression .dependency-check-suppressions.xml
+      - name: Upload Dependency-Check SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: reports/dependency-check-report.sarif
+
+  dast-zap:
+    name: DAST - OWASP ZAP Baseline (local test environment)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_DB: zap_test_db
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 10s
+          --health-timeout 5s --health-retries 5
+      redis:
+        image: redis:alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 10s
+          --health-timeout 5s --health-retries 5
+    env:
+      DEBUG: 'True'
+      SECRET_KEY: 'zap-ci-secret-key-with-at-least-fifty-characters-long-1234567890'
+      JWT_SECRET_KEY: 'zap-ci-jwt-key-with-at-least-fifty-characters-long-1234567890'
+      FIELD_ENCRYPTION_KEY: 'rIFQaW9d68pdTqlqRFx3h4ctUKPP2e6o6tSprLOv8To='
+      DB_ENGINE: 'django.db.backends.postgresql'
+      RDS_DB_NAME: zap_test_db
+      RDS_USERNAME: postgres
+      RDS_PASSWORD: postgres
+      RDS_HOST: localhost
+      RDS_PORT: 5432
+      REDIS_URL: redis://localhost:6379/1
+      CELERY_BROKER_URL: redis://localhost:6379/0
+      CELERY_RESULT_BACKEND: redis://localhost:6379/0
+      ALLOWED_HOSTS: localhost,127.0.0.1
+      SECURE_SSL_REDIRECT: 'False'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.txt
+      - name: Prepare database and start backend
+        working-directory: backend
+        run: |
+          python manage.py migrate --noinput
+          nohup gunicorn hotel_management.wsgi:application --bind 127.0.0.1:8000 > /tmp/hms-gunicorn.log 2>&1 &
+          sleep 3
+          curl -fsS http://127.0.0.1:8000/health/
+      - name: OWASP ZAP Baseline Scan (local target only)
+        uses: zaproxy/action-baseline@v0.14.0
+        with:
+          target: 'http://127.0.0.1:8000/health/'
+          rules_file_name: '.zap/rules.tsv'
+          cmd_options: '-I'
+          allow_issue_writing: true
+      - name: Stop backend
+        if: always()
+        run: pkill -f gunicorn || true

@@ -45,8 +45,12 @@ const handleTokenRefresh = async (error) => {
         refresh: refreshToken,
       });
 
-      const { access } = response.data;
+      const { access, refresh: rotatedRefresh } = response.data;
       localStorage.setItem('access_token', access);
+      // Server rotates refresh tokens; persist the new one when provided.
+      if (rotatedRefresh) {
+        localStorage.setItem('refresh_token', rotatedRefresh);
+      }
       originalRequest.headers.Authorization = `Bearer ${access}`;
 
       return axios(originalRequest);
@@ -54,6 +58,10 @@ const handleTokenRefresh = async (error) => {
       localStorage.removeItem('access_token');
       localStorage.removeItem('refresh_token');
       localStorage.removeItem('user');
+      // Notify the auth context so in-memory state is cleared as well.
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('auth:logout'));
+      }
       return Promise.reject(refreshError);
     }
   }

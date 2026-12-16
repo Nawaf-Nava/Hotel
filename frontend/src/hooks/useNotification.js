@@ -15,6 +15,7 @@
  * Created By: Ismail Wasiu Abdul Samad, UWE ID: 24050765
  */
 
+import { useCallback } from 'react';
 import { useSnackbar } from 'notistack';
 
 const useNotification = () => {
@@ -25,72 +26,72 @@ const useNotification = () => {
    * @param {string} message - The message to display
    * @param {object} options - Additional options for the notification
    */
-  const showSuccess = (message, options = {}) => {
+  const showSuccess = useCallback((message, options = {}) => {
     return enqueueSnackbar(message, {
       variant: 'success',
       ...options,
     });
-  };
+  }, [enqueueSnackbar]);
 
   /**
    * Show an error notification
    * @param {string} message - The message to display
    * @param {object} options - Additional options for the notification
    */
-  const showError = (message, options = {}) => {
+  const showError = useCallback((message, options = {}) => {
     return enqueueSnackbar(message, {
       variant: 'error',
       ...options,
     });
-  };
+  }, [enqueueSnackbar]);
 
   /**
    * Show a warning notification
    * @param {string} message - The message to display
    * @param {object} options - Additional options for the notification
    */
-  const showWarning = (message, options = {}) => {
+  const showWarning = useCallback((message, options = {}) => {
     return enqueueSnackbar(message, {
       variant: 'warning',
       ...options,
     });
-  };
+  }, [enqueueSnackbar]);
 
   /**
    * Show an info notification
    * @param {string} message - The message to display
    * @param {object} options - Additional options for the notification
    */
-  const showInfo = (message, options = {}) => {
+  const showInfo = useCallback((message, options = {}) => {
     return enqueueSnackbar(message, {
       variant: 'info',
       ...options,
     });
-  };
+  }, [enqueueSnackbar]);
 
   /**
    * Show a default notification
    * @param {string} message - The message to display
    * @param {object} options - Additional options for the notification
    */
-  const showNotification = (message, options = {}) => {
+  const showNotification = useCallback((message, options = {}) => {
     return enqueueSnackbar(message, options);
-  };
+  }, [enqueueSnackbar]);
 
   /**
    * Close a specific notification
    * @param {string|number} key - The key of the notification to close
    */
-  const closeNotification = (key) => {
+  const closeNotification = useCallback((key) => {
     closeSnackbar(key);
-  };
+  }, [closeSnackbar]);
 
   /**
    * Close all notifications
    */
-  const closeAllNotifications = () => {
+  const closeAllNotifications = useCallback(() => {
     closeSnackbar();
-  };
+  }, [closeSnackbar]);
 
   return {
     showSuccess,

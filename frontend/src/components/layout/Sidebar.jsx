@@ -49,6 +49,10 @@ import {
   ListAlt as ListAltIcon,
   Apartment as ApartmentIcon,
   MeetingRoom as MeetingRoomIcon,
+  Restaurant as RestaurantIcon,
+  RoomService as RoomServiceIcon,
+  Schedule as ScheduleIcon,
+  Security as SecurityIcon,
 } from '@mui/icons-material';
 
 const DRAWER_WIDTH_EXPANDED = 260;
@@ -78,6 +82,18 @@ const Sidebar = ({ open = true, onClose, variant = 'permanent', collapsed = fals
       title: 'My Bookings',
       icon: ListAltIcon,
       path: '/guest/my-bookings',
+      roles: ['guest'],
+    },
+    {
+      title: 'Room Service',
+      icon: RestaurantIcon,
+      path: '/guest/room-service',
+      roles: ['guest'],
+    },
+    {
+      title: 'Extra Services',
+      icon: RoomServiceIcon,
+      path: '/guest/services',
       roles: ['guest'],
     },
     // Staff/Manager/Admin menu items
@@ -125,6 +141,30 @@ const Sidebar = ({ open = true, onClose, variant = 'permanent', collapsed = fals
       icon: MeetingRoomIcon,
       path: '/staff/rooms',
       roles: ['staff', 'manager', 'admin'],
+    },
+    {
+      title: 'Restaurants & POS',
+      icon: RestaurantIcon,
+      path: '/restaurants',
+      roles: ['staff', 'manager', 'admin'],
+    },
+    {
+      title: 'Extra Services',
+      icon: RoomServiceIcon,
+      path: '/guest-services',
+      roles: ['staff', 'manager', 'admin'],
+    },
+    {
+      title: 'Staff Scheduling',
+      icon: ScheduleIcon,
+      path: '/staff/scheduling',
+      roles: ['staff', 'manager', 'admin'],
+    },
+    {
+      title: 'Audit Logs',
+      icon: SecurityIcon,
+      path: '/admin/audit-logs',
+      roles: ['admin'],
     },
     {
       title: 'Reports',

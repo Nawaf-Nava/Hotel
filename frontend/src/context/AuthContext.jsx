@@ -3,6 +3,10 @@ import authService from '../services/authService';
 
 const AuthContext = createContext(null);
 
+// Automatic logout after 15 minutes of inactivity (matches JWT access lifetime).
+const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
+const ACTIVITY_EVENTS = ['mousedown', 'keydown', 'scroll', 'touchstart', 'mousemove'];
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -20,6 +24,44 @@ export const AuthProvider = ({ children }) => {
     }
     return null;
   };
+
+  // Clear in-memory auth state when token refresh fails anywhere in the app
+  useEffect(() => {
+    const handleForcedLogout = () => {
+      setUser(null);
+      setIsAuthenticated(false);
+      setPasswordExpired(false);
+    };
+    window.addEventListener('auth:logout', handleForcedLogout);
+    return () => window.removeEventListener('auth:logout', handleForcedLogout);
+  }, []);
+
+  // Auto-logout after 15 minutes of user inactivity
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+
+    let timerId;
+    const resetTimer = () => {
+      clearTimeout(timerId);
+      timerId = setTimeout(() => {
+        logout();
+        window.location.assign('/login');
+      }, IDLE_TIMEOUT_MS);
+    };
+
+    ACTIVITY_EVENTS.forEach((eventName) =>
+      window.addEventListener(eventName, resetTimer, { passive: true })
+    );
+    resetTimer();
+
+    return () => {
+      clearTimeout(timerId);
+      ACTIVITY_EVENTS.forEach((eventName) =>
+        window.removeEventListener(eventName, resetTimer)
+      );
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated]);
 
   // Load user from localStorage on mount and verify token validity
   useEffect(() => {

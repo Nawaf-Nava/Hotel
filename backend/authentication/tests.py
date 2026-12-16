@@ -451,3 +451,140 @@ class TestSecurityFeatures:
         guest_user.refresh_from_db()
         # Note: Some implementations may not increment on first attempt
         assert guest_user.failed_login_attempts >= initial_attempts
+
+
+@pytest.mark.django_db
+class TestManagerStaffAccountControls:
+    @pytest.fixture
+    def manager_and_hotels(self, create_user):
+        from hotels.models import Hotel
+        hotel = Hotel.objects.create(
+            name='Managed Hotel', location='A', address='A', city='A',
+            country='A', star_rating=4,
+        )
+        other_hotel = Hotel.objects.create(
+            name='Other Hotel', location='B', address='B', city='B',
+            country='B', star_rating=4,
+        )
+        manager = create_user(
+            username='rbac_manager', email='rbacmgr@example.com',
+            role='manager', assigned_hotel=hotel,
+        )
+        hotel.manager = manager
+        hotel.save(update_fields=['manager'])
+        other_manager = create_user(
+            username='other_rbac_manager', email='otherrbacmgr@example.com',
+            role='manager', assigned_hotel=other_hotel,
+        )
+        other_hotel.manager = other_manager
+        other_hotel.save(update_fields=['manager'])
+        return {
+            'hotel': hotel, 'other_hotel': other_hotel,
+            'manager': manager, 'other_manager': other_manager,
+        }
+
+    @staticmethod
+    def _client(user):
+        from rest_framework.test import APIClient
+        client = APIClient()
+        client.force_authenticate(user=user)
+        return client
+
+    @staticmethod
+    def _staff_payload(hotel, **overrides):
+        payload = {
+            'username': 'new_front_desk',
+            'email': 'newfrontdesk@example.com',
+            'first_name': 'New',
+            'last_name': 'Staff',
+            'password': 'StrongStaffPass123!',
+            'password2': 'StrongStaffPass123!',
+            'role': 'staff',
+            'assigned_hotel': hotel.id,
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_manager_cannot_escalate_roles_or_escape_hotel_scope(
+        self, manager_and_hotels
+    ):
+        from rest_framework import status
+        data = manager_and_hotels
+        client = self._client(data['manager'])
+        url = reverse('admin-user-list')
+
+        # Cannot create manager/admin accounts.
+        for role in ('manager', 'admin'):
+            response = client.post(
+                url, self._staff_payload(data['hotel'], role=role), format='json'
+            )
+            assert response.status_code == status.HTTP_403_FORBIDDEN
+
+        # Must assign new staff to a managed hotel.
+        missing = self._staff_payload(data['hotel'])
+        missing.pop('assigned_hotel')
+        assert client.post(url, missing, format='json').status_code == (
+            status.HTTP_403_FORBIDDEN
+        )
+        foreign = self._staff_payload(
+            data['other_hotel'], email='foreignstaff@example.com',
+            username='foreign_staff_new',
+        )
+        assert client.post(url, foreign, format='json').status_code == (
+            status.HTTP_403_FORBIDDEN
+        )
+
+        created = client.post(
+            url, self._staff_payload(data['hotel']), format='json'
+        )
+        assert created.status_code == status.HTTP_201_CREATED, created.data
+        staff_id = created.data['id']
+        staff = User.objects.get(id=staff_id)
+        assert staff.role == 'staff'
+        assert staff.assigned_hotel_id == data['hotel'].id
+        assert staff.check_password('StrongStaffPass123!')
+
+    def test_manager_cannot_update_role_or_move_staff_to_foreign_hotel(
+        self, manager_and_hotels, create_user
+    ):
+        from rest_framework import status
+        data = manager_and_hotels
+        own_staff = create_user(
+            username='own_staff', email='ownstaff@example.com',
+            role='staff', assigned_hotel=data['hotel'],
+        )
+        foreign_staff = create_user(
+            username='foreign_staff', email='foreignstaff2@example.com',
+            role='staff', assigned_hotel=data['other_hotel'],
+        )
+        client = self._client(data['manager'])
+        own_url = reverse('admin-user-detail', args=[own_staff.id])
+        foreign_url = reverse('admin-user-detail', args=[foreign_staff.id])
+
+        assert client.patch(
+            own_url, {'role': 'admin'}, format='json'
+        ).status_code == status.HTTP_403_FORBIDDEN
+        assert client.patch(
+            own_url, {'assigned_hotel': data['other_hotel'].id}, format='json'
+        ).status_code == status.HTTP_403_FORBIDDEN
+        assert client.patch(
+            own_url, {'assigned_hotel': None}, format='json'
+        ).status_code == status.HTTP_403_FORBIDDEN
+        assert client.patch(
+            own_url, {'password': '123'}, format='json'
+        ).status_code == status.HTTP_400_BAD_REQUEST
+        assert client.patch(
+            foreign_url, {'first_name': 'Hacked'}, format='json'
+        ).status_code == status.HTTP_403_FORBIDDEN
+        assert client.delete(foreign_url).status_code == status.HTTP_403_FORBIDDEN
+
+        own_staff.refresh_from_db()
+        assert own_staff.role == 'staff'
+        assert own_staff.assigned_hotel_id == data['hotel'].id
+
+        renamed = client.patch(
+            own_url, {'first_name': 'Updated'}, format='json'
+        )
+        assert renamed.status_code == status.HTTP_200_OK
+        own_staff.refresh_from_db()
+        assert own_staff.first_name == 'Updated'

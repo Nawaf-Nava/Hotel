@@ -5,7 +5,29 @@ Created By: Ismail Wasiu Abdul Samad, UWE ID: 24050765
 """
 
 from rest_framework import serializers
-from .models import Notification, NotificationRead
+from .models import AuditLog, Notification, NotificationRead
+
+
+class AuditLogSerializer(serializers.ModelSerializer):
+    actor_username = serializers.CharField(
+        source='actor.username', read_only=True, allow_null=True
+    )
+    target_username = serializers.CharField(
+        source='target_user.username', read_only=True, allow_null=True
+    )
+    hotel_name = serializers.CharField(
+        source='hotel.name', read_only=True, allow_null=True
+    )
+
+    class Meta:
+        model = AuditLog
+        fields = [
+            'id', 'actor', 'actor_username', 'target_user', 'target_username',
+            'action_type', 'severity', 'success', 'hotel', 'hotel_name',
+            'target_type', 'target_id', 'ip_address', 'metadata',
+            'description', 'action_time',
+        ]
+        read_only_fields = fields
 
 
 class NotificationSerializer(serializers.ModelSerializer):

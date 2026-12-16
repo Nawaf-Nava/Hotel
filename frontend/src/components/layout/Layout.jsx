@@ -33,7 +33,7 @@ const Layout = ({ children }) => {
   const isHomePage = currentPath === '/';
 
   // Public pages that should use the simple Navbar layout
-  const publicPages = ['/demo', '/notification-demo', '/loading-demo'];
+  const publicPages = [];
   const isPublicPage = publicPages.includes(currentPath);
 
   // Guest portal pages
@@ -49,7 +49,9 @@ const Layout = ({ children }) => {
                       currentPath.startsWith('/rooms') ||
                       currentPath.startsWith('/bookings') ||
                       currentPath.startsWith('/operations') ||
-                      currentPath.startsWith('/pricing');
+                      currentPath.startsWith('/pricing') ||
+                      currentPath.startsWith('/restaurants') ||
+                      currentPath.startsWith('/guest-services');
 
   // Auth pages - minimal layout
   if (isAuthPage) {

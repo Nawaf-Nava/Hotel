@@ -46,10 +46,13 @@ authAPI.interceptors.response.use(
           refresh: refreshToken,
         });
 
-        const { access } = response.data;
+        const { access, refresh: rotatedRefresh } = response.data;
 
-        // Update token in localStorage
+        // Update token in localStorage; persist rotated refresh token too
         localStorage.setItem('access_token', access);
+        if (rotatedRefresh) {
+          localStorage.setItem('refresh_token', rotatedRefresh);
+        }
 
         // Update the failed request with new token
         originalRequest.headers.Authorization = `Bearer ${access}`;
@@ -61,6 +64,9 @@ authAPI.interceptors.response.use(
         localStorage.removeItem('access_token');
         localStorage.removeItem('refresh_token');
         localStorage.removeItem('user');
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('auth:logout'));
+        }
 
         // Don't redirect here - let ProtectedRoute handle it
         // This prevents hard page reloads that clear error messages
@@ -188,8 +194,11 @@ const authService = {
         refresh,
       });
 
-      const { access } = response.data;
+      const { access, refresh: rotatedRefresh } = response.data;
       localStorage.setItem('access_token', access);
+      if (rotatedRefresh) {
+        localStorage.setItem('refresh_token', rotatedRefresh);
+      }
 
       return { success: true, token: access };
     } catch (error) {

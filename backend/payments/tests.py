@@ -38,3 +38,236 @@ class TestEncryptedFields:
         )
         assert card.last_four == '1234'
         assert card.is_default
+
+
+@pytest.mark.django_db
+class TestPaymentFlows:
+    @pytest.fixture
+    def manager_user(self, create_user, sample_hotel):
+        user = create_user(
+            username='pay_manager', email='paymanager@example.com',
+            role='manager', assigned_hotel=sample_hotel,
+        )
+        sample_hotel.manager = user
+        sample_hotel.save(update_fields=['manager'])
+        return user
+
+    @pytest.fixture
+    def hotel_staff(self, create_user, sample_hotel):
+        return create_user(
+            username='pay_staff', email='paystaff@example.com',
+            role='staff', assigned_hotel=sample_hotel,
+        )
+
+    @staticmethod
+    def _client(user):
+        from rest_framework.test import APIClient
+        client = APIClient()
+        client.force_authenticate(user=user)
+        return client
+
+    def test_partial_refunds_use_remaining_amount_and_update_booking(
+        self, sample_booking, manager_user, hotel_staff
+    ):
+        from decimal import Decimal
+        from django.urls import reverse
+        from rest_framework import status
+        from core.models import AuditLog
+        from payments.models import Payment
+
+        from payments.models import Invoice
+
+        booking = sample_booking
+        booking.total_price = Decimal('200.00')
+        booking.payment_status = 'paid'
+        booking.save(update_fields=['total_price', 'payment_status'])
+        invoice = Invoice.objects.create(
+            booking=booking, subtotal=Decimal('200.00'),
+            total_amount=Decimal('200.00'), amount_paid=Decimal('200.00'),
+            status='paid', currency='GBP', guest_name='Guest',
+            guest_email='guest@example.com', hotel_name='Test Hotel',
+            hotel_address='Addr', issued_date=date.today(),
+        )
+        payment = Payment.objects.create(
+            booking=booking, amount=Decimal('200.00'), status='completed',
+        )
+
+        staff_response = self._client(hotel_staff).post(
+            reverse('payment-refund', args=[payment.id]),
+            {'amount': '10.00', 'reason': 'nope'}, format='json',
+        )
+        assert staff_response.status_code == status.HTTP_403_FORBIDDEN
+
+        manager_client = self._client(manager_user)
+        partial = manager_client.post(
+            reverse('payment-refund', args=[payment.id]),
+            {'amount': '120.00', 'reason': 'Partial refund'}, format='json',
+        )
+        assert partial.status_code == status.HTTP_200_OK, partial.data
+        payment.refresh_from_db()
+        booking.refresh_from_db()
+        assert payment.refund_amount == Decimal('120.00')
+        assert payment.status == 'partially_refunded'
+        assert booking.payment_status == 'partial'
+        invoice.refresh_from_db()
+        assert invoice.amount_paid == Decimal('80.00')
+        assert invoice.status == 'partially_paid'
+
+        # Requesting more than the *remaining* 80 must be rejected even
+        # though it is less than the original 200 payment amount.
+        too_much = manager_client.post(
+            reverse('payment-refund', args=[payment.id]),
+            {'amount': '100.00', 'reason': 'Too much'}, format='json',
+        )
+        assert too_much.status_code == status.HTTP_400_BAD_REQUEST
+        payment.refresh_from_db()
+        assert payment.refund_amount == Decimal('120.00')
+
+        rest = manager_client.post(
+            reverse('payment-refund', args=[payment.id]),
+            {'amount': '80.00', 'reason': 'Final refund'}, format='json',
+        )
+        assert rest.status_code == status.HTTP_200_OK, rest.data
+        payment.refresh_from_db()
+        booking.refresh_from_db()
+        assert payment.refund_amount == Decimal('200.00')
+        assert payment.status == 'refunded'
+        assert booking.payment_status == 'refunded'
+        invoice.refresh_from_db()
+        assert invoice.amount_paid == Decimal('0.00')
+        assert invoice.status == 'issued'
+        assert AuditLog.objects.filter(action_type='payment_refund').exists()
+
+    def test_process_pending_payment_with_multiple_invoices(
+        self, sample_booking, manager_user
+    ):
+        from decimal import Decimal
+        from django.urls import reverse
+        from rest_framework import status
+        from payments.models import Invoice, Payment
+
+        booking = sample_booking
+        booking.payment_status = 'pending'
+        booking.save(update_fields=['payment_status'])
+        for total in (Decimal('200.00'), Decimal('200.00')):
+            Invoice.objects.create(
+                booking=booking, subtotal=total, total_amount=total,
+                guest_name='Guest', guest_email='guest@example.com',
+                hotel_name='Test Hotel', hotel_address='Addr',
+            )
+        latest_invoice = Invoice.objects.order_by('-created_at', '-id').first()
+        payment = Payment.objects.create(
+            booking=booking, amount=Decimal('200.00'), status='pending',
+        )
+        response = self._client(manager_user).post(
+            reverse('payment-process', args=[payment.id]), {}, format='json'
+        )
+        assert response.status_code == status.HTTP_200_OK, response.data
+        payment.refresh_from_db()
+        booking.refresh_from_db()
+        latest_invoice.refresh_from_db()
+        assert payment.status == 'completed'
+        assert payment.processed_by_id == manager_user.id
+        assert booking.payment_status == 'paid'
+        assert latest_invoice.status == 'paid'
+        assert latest_invoice.amount_paid == Decimal('200.00')
+
+    def test_invoice_email_is_actually_sent_and_audited(
+        self, sample_booking, manager_user
+    ):
+        from decimal import Decimal
+        from django.core import mail
+        from django.test import override_settings
+        from django.urls import reverse
+        from rest_framework import status
+        from core.models import AuditLog
+        from payments.models import Invoice
+
+        invoice = Invoice.objects.create(
+            booking=sample_booking, subtotal=Decimal('200.00'),
+            total_amount=Decimal('200.00'), guest_name='Guest User',
+            guest_email='guest@example.com', hotel_name='Test Hotel',
+            hotel_address='123 Test Street',
+        )
+        mail.outbox = []
+        with override_settings(
+            EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend'
+        ):
+            response = self._client(manager_user).post(
+                reverse('invoice-send-email', args=[invoice.id]),
+                {}, format='json',
+            )
+        assert response.status_code == status.HTTP_200_OK, response.data
+        assert response.data['sent'] is True
+        assert len(mail.outbox) == 1
+        assert mail.outbox[0].to == ['guest@example.com']
+        assert invoice.invoice_number in mail.outbox[0].subject
+        assert AuditLog.objects.filter(action_type='invoice_email_sent').exists()
+
+    def test_saved_cards_never_store_pan_or_cvv_and_default_is_unique(
+        self, create_user
+    ):
+        from django.urls import reverse
+        from rest_framework import status
+        from payments.models import SavedCard
+
+        owner = create_user(
+            username='card_owner', email='cardowner@example.com',
+            role='guest', email_verified=True,
+        )
+        other = create_user(
+            username='other_card_guest', email='othercard@example.com',
+            role='guest', email_verified=True,
+        )
+        client = self._client(owner)
+        payload = {
+            'card_number': '4111111111111111',
+            'expiry_date': '12/30',
+            'cvv': '123',
+            'cardholder_name': 'Card Owner',
+            'card_nickname': 'Personal',
+            'is_default': True,
+        }
+        created = client.post(
+            reverse('saved-card-list'), payload, format='json'
+        )
+        assert created.status_code == status.HTTP_201_CREATED, created.data
+        assert 'card_number' not in created.data
+        assert 'cvv' not in created.data
+        card = SavedCard.objects.get(id=created.data['id'])
+        assert card.last_four == '1111'
+        assert card.card_type == 'visa'
+        field_names = {f.name for f in SavedCard._meta.get_fields()}
+        assert 'card_number' not in field_names
+        assert 'cvv' not in field_names
+
+        second_payload = dict(payload, card_nickname='Work', is_default=False)
+        second = client.post(
+            reverse('saved-card-list'), second_payload, format='json'
+        )
+        assert second.status_code == status.HTTP_201_CREATED, second.data
+        second_id = second.data['id']
+
+        set_default = client.post(
+            reverse('saved-card-set-default', args=[second_id]),
+            {}, format='json',
+        )
+        assert set_default.status_code == status.HTTP_200_OK
+        assert SavedCard.objects.filter(user=owner, is_default=True).count() == 1
+        card.refresh_from_db()
+        assert card.is_default is False
+        second_card = SavedCard.objects.get(id=second_id)
+        assert second_card.is_default is True
+
+        # Cross-user card access must be hidden and denied.
+        other_client = self._client(other)
+        assert other_client.get(
+            reverse('saved-card-detail', args=[card.id])
+        ).status_code == status.HTTP_404_NOT_FOUND
+        assert other_client.post(
+            reverse('saved-card-set-default', args=[card.id]),
+            {}, format='json',
+        ).status_code == status.HTTP_404_NOT_FOUND
+        listed = other_client.get(reverse('saved-card-list'))
+        assert listed.status_code == status.HTTP_200_OK
+        assert listed.data['results'] == []

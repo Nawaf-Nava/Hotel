@@ -24,7 +24,6 @@ import NotificationInitializer from './components/NotificationInitializer';
 
 // Public pages
 import Home from './pages/Home';
-import ComponentDemo from './components/ComponentDemo';
 import Login from './pages/auth/Login';
 import Register from './pages/auth/Register';
 import EmailVerification from './pages/auth/EmailVerification';
@@ -68,9 +67,11 @@ import AnalyticsDashboard from './pages/reports/AnalyticsDashboard';
 // Settings page
 import Settings from './pages/settings/Settings';
 
-// Examples
-import NotificationExample from './examples/NotificationExample';
-import LoadingExample from './examples/LoadingExample';
+// Module pages
+import RestaurantPOS from './pages/restaurants/RestaurantPOS';
+import GuestServicesPage from './pages/guest-services/GuestServicesPage';
+import StaffScheduling from './pages/staff/StaffScheduling';
+import AuditLogs from './pages/admin/AuditLogs';
 
 // Profile Route Guard - redirects staff/manager/admin to settings
 import { useAuth } from './context/AuthContext';
@@ -109,9 +110,6 @@ function App() {
                   <Home />
                 </GuestOnlyRoute>
               } />
-              <Route path="/demo" element={<ComponentDemo />} />
-              <Route path="/notification-demo" element={<NotificationExample />} />
-              <Route path="/loading-demo" element={<LoadingExample />} />
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
               <Route path="/verify-email" element={<EmailVerification />} />
@@ -339,6 +337,70 @@ function App() {
                 element={
                   <ProtectedRoute allowedRoles={['admin', 'manager', 'staff']}>
                     <RoomManagement />
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Restaurant / POS & Room Service (Staff/Manager/Admin) */}
+              <Route
+                path="/restaurants"
+                element={
+                  <ProtectedRoute allowedRoles={['admin', 'manager', 'staff']}>
+                    <RestaurantPOS />
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Guest Extra Services management (Staff/Manager/Admin) */}
+              <Route
+                path="/guest-services"
+                element={
+                  <ProtectedRoute allowedRoles={['admin', 'manager', 'staff']}>
+                    <GuestServicesPage />
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Staff Scheduling (Staff view own shifts; managers/admins manage) */}
+              <Route
+                path="/staff/scheduling"
+                element={
+                  <ProtectedRoute allowedRoles={['admin', 'manager', 'staff']}>
+                    <StaffScheduling />
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Audit Logs (Admin only) */}
+              <Route
+                path="/admin/audit-logs"
+                element={
+                  <ProtectedRoute requiredRole="admin">
+                    <AuditLogs />
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Guest Room Service ordering */}
+              <Route
+                path="/guest/room-service"
+                element={
+                  <ProtectedRoute>
+                    <GuestOnlyRoute>
+                      <RestaurantPOS />
+                    </GuestOnlyRoute>
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Guest Extra Services requests */}
+              <Route
+                path="/guest/services"
+                element={
+                  <ProtectedRoute>
+                    <GuestOnlyRoute>
+                      <GuestServicesPage />
+                    </GuestOnlyRoute>
                   </ProtectedRoute>
                 }
               />

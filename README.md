@@ -93,34 +93,46 @@ cd Hotel-Management-System
 cp .env.examples .env
 ```
 
-Update `.env` with your configuration:
+Update `.env` with your own strong values (never use the placeholders or commit `.env`):
 
 ```env
 # Django Settings
-DEBUG=True
-SECRET_KEY=your-secret-key-here
+DEBUG=False
+SECRET_KEY=<generate with: python -c "import secrets; print(secrets.token_urlsafe(50))">
 ALLOWED_HOSTS=localhost,127.0.0.1,backend
 
 # Database
 RDS_DB_NAME=hotel_management_system
-RDS_USERNAME=postgres
-RDS_PASSWORD=123
+RDS_USERNAME=hms_user
+RDS_PASSWORD=<strong unique database password>
 RDS_HOST=db
 RDS_PORT=5432
 
 # Redis
-REDIS_URL=redis://redis:6379/0
+REDIS_URL=redis://redis:6379/1
+CELERY_BROKER_URL=redis://redis:6379/0
+CELERY_RESULT_BACKEND=redis://redis:6379/0
 
-# JWT Settings
+# JWT Settings (separate secret from Django SECRET_KEY)
+JWT_SECRET_KEY=<generate a separate strong random secret>
 JWT_ACCESS_TOKEN_LIFETIME=15
 JWT_REFRESH_TOKEN_LIFETIME=7
 
 # Field-level Encryption Key (Fernet key for sensitive data)
-FIELD_ENCRYPTION_KEY=your-fernet-key-here
+# Generate with: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+FIELD_ENCRYPTION_KEY=<generated Fernet key>
 
 # Frontend
 FRONTEND_URL=http://localhost:5173
+CORS_ALLOWED_ORIGINS=http://localhost:5173
+CSRF_TRUSTED_ORIGINS=http://localhost:5173
 ```
+
+See `.env.examples` for all supported settings and `project-documentation/` for security, deployment, testing and incident-response guidance.
+
+For local development only, you may use `docker-compose.dev.yml`; production must keep `DEBUG=False`, provide all secrets from the environment/secret manager, and run behind TLS (see `project-documentation/DEPLOYMENT_SECURITY.md`).
+
+Optional demo data seeding generates strong one-time passwords when `SEED_ADMIN_PASSWORD`, `SEED_MANAGER_PASSWORD`, `SEED_STAFF_PASSWORD` or `SEED_GUEST_PASSWORD` are not supplied and prints them once to the console.
 
 ### Generating an Encryption Key
 

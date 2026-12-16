@@ -1295,6 +1295,18 @@ const Hero = ({ initialCollapsed = false, initialParams = {}, hideBottomNav = fa
                   My Bookings
                 </MenuItem>
                 <MenuItem
+                  onClick={() => { handleCloseUserMenu(); navigate('/guest/room-service'); }}
+                  sx={{ py: 1.5, fontSize: '14px' }}
+                >
+                  Room Service
+                </MenuItem>
+                <MenuItem
+                  onClick={() => { handleCloseUserMenu(); navigate('/guest/services'); }}
+                  sx={{ py: 1.5, fontSize: '14px' }}
+                >
+                  Extra Services
+                </MenuItem>
+                <MenuItem
                   onClick={() => { handleCloseUserMenu(); navigate('/guest/profile'); }}
                   sx={{ py: 1.5, fontSize: '14px' }}
                 >

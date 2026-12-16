@@ -111,29 +111,56 @@ class NotificationRead(models.Model):
 
 
 class AuditLog(models.Model):
-    """Stores administrative actions taken on user accounts."""
+    """Stores administrative, security and financial audit events."""
+
+    SEVERITY_CHOICES = [
+        ('info', 'Info'),
+        ('warning', 'Warning'),
+        ('critical', 'Critical'),
+    ]
 
     actor = models.ForeignKey(
-        settings.AUTH_USER_MODEL, 
-        on_delete=models.SET_NULL, 
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
         null=True,
-        related_name='actions_performed', 
+        blank=True,
+        related_name='actions_performed',
     )
-    
     target_user = models.ForeignKey(
-        settings.AUTH_USER_MODEL, 
-        on_delete=models.SET_NULL, 
-        null=True, 
-        related_name='profile_audits', 
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='profile_audits',
     )
-    
-    action_time = models.DateTimeField(auto_now_add=True)
+    action_type = models.CharField(max_length=64, blank=True, db_index=True)
+    severity = models.CharField(max_length=10, choices=SEVERITY_CHOICES, default='info')
+    success = models.BooleanField(default=True)
+    hotel = models.ForeignKey(
+        'hotels.Hotel',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='audit_logs',
+    )
+    target_type = models.CharField(max_length=64, blank=True)
+    target_id = models.BigIntegerField(null=True, blank=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    metadata = models.JSONField(default=dict, blank=True)
+
+    action_time = models.DateTimeField(auto_now_add=True, db_index=True)
     description = models.TextField()
-    
+
     class Meta:
         ordering = ['-action_time']
         verbose_name = "Audit Log Entry"
         verbose_name_plural = "Audit Log Entries"
-    
+        indexes = [
+            models.Index(fields=['action_type', '-action_time']),
+            models.Index(fields=['hotel', '-action_time']),
+        ]
+
     def __str__(self):
-        return f'{self.actor.username} {self.description} on {self.target_user.username} at {self.action_time.strftime("%Y-%m-%d %H:%M")}'
+        actor = self.actor.username if self.actor else 'system'
+        target = self.target_user.username if self.target_user else '-'
+        return f'{actor} {self.action_type or self.description} on {target} at {self.action_time:%Y-%m-%d %H:%M}'

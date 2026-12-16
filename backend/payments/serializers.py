@@ -14,7 +14,11 @@ class PaymentSerializer(serializers.ModelSerializer):
             'processed_by', 'processed_at', 'refund_amount', 'refund_reason',
             'refunded_at', 'created_at', 'updated_at'
         ]
-        read_only_fields = ['payment_reference', 'processed_by', 'processed_at', 'created_at', 'updated_at']
+        read_only_fields = [
+            'payment_reference', 'status', 'transaction_id', 'processed_by',
+            'processed_at', 'refund_amount', 'refund_reason', 'refunded_at',
+            'created_at', 'updated_at'
+        ]
 
 
 class InvoiceItemSerializer(serializers.ModelSerializer):
@@ -53,7 +57,10 @@ class BookingServiceChargeSerializer(serializers.ModelSerializer):
             'quantity', 'persons', 'days', 'unit_price', 'total_price',
             'date_added', 'notes', 'added_by', 'created_at'
         ]
-        read_only_fields = ['service_name', 'added_by', 'created_at']
+        read_only_fields = [
+            'service_name', 'unit_price', 'total_price', 'date_added',
+            'added_by', 'created_at'
+        ]
 
 
 class CancellationFeeSerializer(serializers.ModelSerializer):

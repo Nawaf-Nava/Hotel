@@ -9,6 +9,7 @@ import pyotp
 import qrcode
 import io
 import base64
+import hmac
 import secrets
 import hashlib
 from django.core.cache import cache
@@ -236,8 +237,11 @@ def verify_email_otp(temp_token, code):
         cache.delete(cache_key)
         return False, None, "Too many attempts. Please request a new code."
 
-    if otp_data['code'] != code:
+    if not hmac.compare_digest(str(otp_data.get('code', '')), str(code)):
         otp_data['attempts'] += 1
+        if otp_data['attempts'] >= MAX_OTP_ATTEMPTS:
+            cache.delete(cache_key)
+            return False, None, "Too many attempts. Please request a new code."
         cache.set(cache_key, otp_data, timeout=EMAIL_OTP_EXPIRY)
         remaining = MAX_OTP_ATTEMPTS - otp_data['attempts']
         return False, None, f"Invalid code. {remaining} attempts remaining."
@@ -284,6 +288,10 @@ def verify_temp_token(temp_token):
 
     if not token_data:
         return None, "Session expired. Please login again."
+
+    if token_data.get('attempts', 0) >= MAX_OTP_ATTEMPTS:
+        cache.delete(cache_key)
+        return None, "Too many attempts. Please login again."
 
     return token_data['user_id'], None
 
@@ -411,8 +419,11 @@ def verify_registration_otp(email, code):
         cache.delete(cache_key)
         return False, None, "Too many attempts. Please request a new code."
 
-    if otp_data['code'] != code:
+    if not hmac.compare_digest(str(otp_data.get('code', '')), str(code)):
         otp_data['attempts'] += 1
+        if otp_data['attempts'] >= MAX_OTP_ATTEMPTS:
+            cache.delete(cache_key)
+            return False, None, "Too many attempts. Please request a new code."
         cache.set(cache_key, otp_data, timeout=VERIFICATION_OTP_EXPIRY)
         remaining = MAX_OTP_ATTEMPTS - otp_data['attempts']
         return False, None, f"Invalid code. {remaining} attempts remaining."

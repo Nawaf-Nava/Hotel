@@ -21,12 +21,19 @@ django-redis = "*"
 pyotp = "*"
 qrcode = {extras = ["pil"], version = "*"}
 cryptography = "*"
+argon2-cffi = "*"
+gunicorn = "*"
 
 [dev-packages]
 pytest = "*"
 pytest-django = "*"
+pytest-cov = "*"
+factory-boy = "*"
+faker = "*"
 black = "*"
 flake8 = "*"
+bandit = "*"
+pip-audit = "*"
 
 [requires]
 python_version = "3.13"

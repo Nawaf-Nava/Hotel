@@ -1,68 +1,90 @@
+# Secure default stack: production-mode Django (Gunicorn) + built React (nginx).
+# For local development with hot-reload use: docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+# Secrets MUST be supplied through .env (see .env.examples) and never committed.
+
 services:
-  # PostgreSQL Database
+  # PostgreSQL Database (internal network only)
   db:
     image: postgres:15-alpine
     container_name: hms_database
+    restart: unless-stopped
     environment:
-      POSTGRES_DB: ${RDS_DB_NAME}
-      POSTGRES_USER: ${RDS_USERNAME}
-      POSTGRES_PASSWORD: ${RDS_PASSWORD}
+      POSTGRES_DB: ${RDS_DB_NAME:?RDS_DB_NAME is required}
+      POSTGRES_USER: ${RDS_USERNAME:?RDS_USERNAME is required}
+      POSTGRES_PASSWORD: ${RDS_PASSWORD:?RDS_PASSWORD is required}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    ports:
-      - "5433:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${RDS_USERNAME} -d ${RDS_DB_NAME}"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5
+    security_opt:
+      - no-new-privileges:true
     networks:
-      - hms_network
+      - internal
 
-  # Redis for Caching and Celery
+  # Redis for caching, throttling, sessions and Celery
   redis:
     image: redis:7-alpine
     container_name: hms_redis
-    ports:
-      - "6379:6379"
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--protected-mode", "yes"]
+    volumes:
+      - redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
+    security_opt:
+      - no-new-privileges:true
     networks:
-      - hms_network
+      - internal
 
-  # Django Backend
+  # Django Backend (Gunicorn WSGI server, non-root user, read-only rootfs)
   backend:
     build:
       context: .
       dockerfile: Dockerfile.backend
     container_name: hms_backend
+    restart: unless-stopped
     command: >
-      sh -c "python manage.py migrate &&
+      sh -c "python manage.py migrate --noinput &&
              python manage.py collectstatic --noinput &&
-             python manage.py runserver 0.0.0.0:8000"
+             gunicorn hotel_management.wsgi:application
+               --bind 0.0.0.0:8000 --workers 3 --threads 2
+               --timeout 60 --access-logfile - --error-logfile -"
     volumes:
-      - ./backend:/app
       - static_volume:/app/staticfiles
       - media_volume:/app/media
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     env_file:
       - .env
     environment:
-      - RDS_HOST=db
-      - REDIS_URL=redis://redis:6379/0
+      DEBUG: ${DEBUG:-False}
+      RDS_HOST: db
+      RDS_PORT: 5432
+      REDIS_URL: redis://redis:6379/1
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      USE_X_FORWARDED_PROTO: ${USE_X_FORWARDED_PROTO:-False}
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     networks:
-      - hms_network
-    stdin_open: true
-    tty: true
+      - internal
+      - edge
 
   # Celery Worker (for async tasks)
   celery:
@@ -70,20 +92,35 @@ services:
       context: .
       dockerfile: Dockerfile.backend
     container_name: hms_celery
+    restart: unless-stopped
     command: celery -A hotel_management worker -l info
     volumes:
-      - ./backend:/app
+      - media_volume:/app/media
     env_file:
       - .env
     environment:
-      - RDS_HOST=db
-      - REDIS_URL=redis://redis:6379/0
+      DEBUG: ${DEBUG:-False}
+      RDS_HOST: db
+      RDS_PORT: 5432
+      REDIS_URL: redis://redis:6379/1
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
     depends_on:
-      - db
-      - redis
-      - backend
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     networks:
-      - hms_network
+      - internal
 
   # Celery Beat (for scheduled tasks)
   celery-beat:
@@ -91,49 +128,71 @@ services:
       context: .
       dockerfile: Dockerfile.backend
     container_name: hms_celery_beat
-    command: celery -A hotel_management beat -l info
-    volumes:
-      - ./backend:/app
+    restart: unless-stopped
+    command: celery -A hotel_management beat -l info --schedule /tmp/celerybeat-schedule
     env_file:
       - .env
     environment:
-      - RDS_HOST=db
-      - REDIS_URL=redis://redis:6379/0
+      DEBUG: ${DEBUG:-False}
+      RDS_HOST: db
+      RDS_PORT: 5432
+      REDIS_URL: redis://redis:6379/1
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
     depends_on:
-      - db
-      - redis
-      - backend
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     networks:
-      - hms_network
+      - internal
 
-  # React Frontend
+  # React Frontend (static production build served by unprivileged nginx)
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile.frontend
     container_name: hms_frontend
-    command: npm run dev -- --host 0.0.0.0
-    volumes:
-      - ./frontend:/app
-      - /app/node_modules
+    restart: unless-stopped
     ports:
-      - "5173:5173"
-    environment:
-      - VITE_API_URL=http://localhost:8000/api
-      - CHOKIDAR_USEPOLLING=true
-      - WATCHPACK_POLLING=true
+      - "127.0.0.1:5173:8080"
     depends_on:
       - backend
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+      - /var/cache/nginx:size=16m
+      - /var/run:size=8m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     networks:
-      - hms_network
-    stdin_open: true
-    tty: true
+      - edge
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
 volumes:
   postgres_data:
+  redis_data:
   static_volume:
   media_volume:
 
 networks:
-  hms_network:
+  internal:
+    driver: bridge
+    internal: true
+  edge:
     driver: bridge

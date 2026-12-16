@@ -11,7 +11,9 @@ from django.utils import timezone
 from django.db import transaction
 from decimal import Decimal
 from datetime import date, timedelta
+import os
 import random
+import secrets
 
 from authentication.models import User
 from hotels.models import (
@@ -22,6 +24,12 @@ from hotels.models import (
 )
 from bookings.models import Booking
 from payments.models import Payment, Invoice, BookingServiceCharge
+from restaurants.models import (
+    Restaurant, MenuCategory, MenuItem, InventoryItem, RestaurantTable,
+    RestaurantOrder, RestaurantOrderItem, StockTransaction,
+)
+from guest_services.models import ServiceRequest, ServiceRequestStatusLog
+from staff.models import Department, Position, StaffShift
 
 
 class Command(BaseCommand):
@@ -58,6 +66,26 @@ class Command(BaseCommand):
     def clear_data(self):
         """Clear existing data in proper order"""
         self.stdout.write('Clearing existing data...')
+
+        # Module data that references hotels, bookings or users must be
+        # removed first so the hotel/user deletes below cannot be blocked
+        # or cascade unexpectedly.
+        StaffShift.objects.all().delete()
+        Position.objects.all().delete()
+        Department.objects.all().delete()
+
+        ServiceRequestStatusLog.objects.all().delete()
+        ServiceRequest.objects.all().delete()
+
+        RestaurantOrderItem.objects.all().delete()
+        StockTransaction.objects.all().delete()
+        RestaurantOrder.objects.all().delete()
+        MenuItem.objects.all().delete()
+        MenuCategory.objects.all().delete()
+        InventoryItem.objects.all().delete()
+        RestaurantTable.objects.all().delete()
+        Restaurant.objects.all().delete()
+
         Payment.objects.all().delete()
         BookingServiceCharge.objects.all().delete()
         Invoice.objects.all().delete()
@@ -75,9 +103,30 @@ class Command(BaseCommand):
         Hotel.objects.all().delete()
         User.objects.filter(is_superuser=False).delete()
 
+    def _resolve_password(self, env_name, label):
+        """Return a password from the environment or generate a strong one.
+
+        Weak hard-coded credentials are never used. When a variable is not
+        supplied a random password is generated once and printed so local
+        developers can log in.
+        """
+        value = os.environ.get(env_name)
+        if value:
+            return value
+        value = f'{secrets.token_urlsafe(18)}A!9'
+        self.stdout.write(self.style.WARNING(
+            f'{env_name} not set; generated one-time {label} password: {value}'
+        ))
+        return value
+
     def create_users(self):
         """Create test users with different roles"""
         self.stdout.write('Creating users...')
+
+        admin_password = self._resolve_password('SEED_ADMIN_PASSWORD', 'admin')
+        manager_password = self._resolve_password('SEED_MANAGER_PASSWORD', 'manager')
+        staff_password = self._resolve_password('SEED_STAFF_PASSWORD', 'staff')
+        guest_password = self._resolve_password('SEED_GUEST_PASSWORD', 'guest')
 
         # Admin user
         self.admin, _ = User.objects.get_or_create(
@@ -91,7 +140,7 @@ class Command(BaseCommand):
                 'is_superuser': True,
             }
         )
-        self.admin.set_password('admin@123')
+        self.admin.set_password(admin_password)
         self.admin.save()
 
         # Manager user
@@ -105,7 +154,7 @@ class Command(BaseCommand):
                 'is_staff': True,
             }
         )
-        self.manager.set_password('manager@123')
+        self.manager.set_password(manager_password)
         self.manager.save()
 
         # Staff user
@@ -118,7 +167,7 @@ class Command(BaseCommand):
                 'role': 'staff',
             }
         )
-        self.staff.set_password('staff@123')
+        self.staff.set_password(staff_password)
         self.staff.save()
 
         # Guest users with diverse demographics
@@ -147,7 +196,7 @@ class Command(BaseCommand):
                     'country': data['country'],
                 }
             )
-            guest.set_password('guest@123')
+            guest.set_password(guest_password)
             guest.save()
             self.guests.append(guest)
 
@@ -377,7 +426,7 @@ class Command(BaseCommand):
                 'service_type': 'spa',
                 'description': 'Full day access to spa facilities',
                 'price': Decimal('35.00'),
-                'pricing_type': 'per_person',
+                'pricing_type': 'per_person_per_day',
             },
             {
                 'name': 'Late Checkout',
@@ -567,14 +616,19 @@ class Command(BaseCommand):
         payment_count = 0
         for booking in self.bookings:
             if booking.status in ['confirmed', 'checked_in', 'checked_out']:
+                hotel_name = (
+                    booking.hotel.name if booking.hotel
+                    else (booking.room.hotel.name if booking.room else 'Hotel')
+                )
+                is_completed = booking.status in ['checked_in', 'checked_out']
                 payment, created = Payment.objects.get_or_create(
                     booking=booking,
                     defaults={
                         'amount': booking.total_price,
-                        'payment_method': random.choice(['credit_card', 'debit_card', 'bank_transfer']),
-                        'status': 'completed' if booking.status in ['checked_in', 'checked_out'] else 'pending',
-                        'description': f'Payment for booking at {booking.room.hotel.name}',
-                        'processed_by': self.staff if random.random() > 0.5 else None,
+                        'status': 'completed' if is_completed else 'pending',
+                        'description': f'Payment for booking at {hotel_name}',
+                        'processed_by': self.staff if is_completed else None,
+                        'processed_at': timezone.now() if is_completed else None,
                     }
                 )
                 if created:

@@ -16,12 +16,41 @@ from .serializers import (
 )
 from .permissions import IsOwnerOrStaff
 from core.signals import booking_created, booking_cancelled, booking_checked_in, booking_checked_out
+from core.permissions import (
+    is_admin, is_manager, is_staff_role, can_manage_hotel,
+)
+from rest_framework.exceptions import PermissionDenied
+from core.audit import log_event
 
 
 class BookingViewSet(viewsets.ModelViewSet):
     queryset = Booking.objects.all()
     serializer_class = BookingSerializer
     permission_classes = [permissions.IsAuthenticated, IsOwnerOrStaff]
+
+    def _require_staff(self, request, booking=None):
+        if not is_staff_role(request.user):
+            raise PermissionDenied('Only hotel staff can perform this action.')
+        if booking is not None and not can_manage_hotel(request.user, booking.hotel):
+            raise PermissionDenied('You do not have access to this hotel.')
+
+    def update(self, request, *args, **kwargs):
+        booking = self.get_object()
+        self._require_staff(request, booking)
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        booking = self.get_object()
+        self._require_staff(request, booking)
+        return super().partial_update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        booking = self.get_object()
+        if not (is_admin(request.user) or (
+            is_manager(request.user) and can_manage_hotel(request.user, booking.hotel)
+        )):
+            raise PermissionDenied('Only hotel managers or administrators can delete bookings.')
+        return super().destroy(request, *args, **kwargs)
 
     def get_serializer_class(self):
         if self.action == 'list':
@@ -32,6 +61,14 @@ class BookingViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         booking = serializer.save(user=self.request.user)
+        log_event(
+            self.request,
+            action='booking_create',
+            target=booking,
+            hotel=booking.hotel,
+            description=f'Booking {booking.booking_reference} created for {booking.user.username}',
+            metadata={'total_price': str(booking.total_price)},
+        )
         # Send notification signal for new booking
         booking_created.send(sender=self.__class__, booking=booking)
 
@@ -39,17 +76,19 @@ class BookingViewSet(viewsets.ModelViewSet):
         user = self.request.user
         user_role = getattr(user, 'role', None)
 
-        # Admin and staff can see all bookings (or filtered by assigned_hotel)
-        if user.is_staff or user_role == 'admin':
+        # Admins can see all bookings
+        if is_admin(user):
             queryset = Booking.objects.all()
-            # Staff with assigned hotel can only see their hotel's bookings
-            if user_role == 'staff' and user.assigned_hotel:
-                queryset = queryset.filter(hotel=user.assigned_hotel)
         # Managers can see bookings for hotels they manage
         elif user_role == 'manager':
             from hotels.models import Hotel
             managed_hotels = Hotel.objects.filter(manager=user)
             queryset = Booking.objects.filter(hotel__in=managed_hotels)
+        # Front desk staff are restricted to hotels they may access.
+        elif is_staff_role(user):
+            from hotels.models import Hotel
+            from core.permissions import accessible_hotels
+            queryset = Booking.objects.filter(hotel__in=accessible_hotels(user))
         # Guests can only see their own bookings
         else:
             queryset = Booking.objects.filter(user=user)
@@ -147,11 +186,27 @@ class BookingViewSet(viewsets.ModelViewSet):
         booking.cancellation_reason = cancellation_reason
         booking.save()
 
+        # Persist the cancellation fee record for invoicing/auditing
+        try:
+            from payments.models import CancellationFee
+            if not CancellationFee.objects.filter(booking=booking).exists():
+                CancellationFee.create_for_booking(booking)
+        except Exception:
+            pass
+
         # Update room status back to available if room was assigned
         if booking.room:
             booking.room.status = 'available'
             booking.room.save()
 
+        log_event(
+            request,
+            action='booking_cancel',
+            target=booking,
+            hotel=booking.hotel,
+            description=f'Booking {booking.booking_reference} cancelled (fee: {cancellation_fee})',
+            metadata={'fee_type': fee_type, 'cancellation_fee': str(cancellation_fee)},
+        )
         # Send notification signal for cancelled booking
         booking_cancelled.send(sender=self.__class__, booking=booking)
 
@@ -174,6 +229,7 @@ class BookingViewSet(viewsets.ModelViewSet):
         from hotels.models import Room
 
         booking = self.get_object()
+        self._require_staff(request, booking)
 
         # Check if booking can be checked in
         if booking.status != 'confirmed':
@@ -230,6 +286,7 @@ class BookingViewSet(viewsets.ModelViewSet):
         from hotels.models import Room
 
         booking = self.get_object()
+        self._require_staff(request, booking)
 
         # Check if booking can be checked in
         if booking.status != 'confirmed':
@@ -270,6 +327,12 @@ class BookingViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        if room.max_occupancy and len(guests) > room.max_occupancy:
+            return Response(
+                {'detail': 'Number of guests exceeds room capacity'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
         # Create check-in records for all guests
         check_in_records = []
         for guest_data in guests:
@@ -304,6 +367,14 @@ class BookingViewSet(viewsets.ModelViewSet):
         room.status = 'occupied'
         room.save()
 
+        log_event(
+            request,
+            action='booking_check_in',
+            target=booking,
+            hotel=booking.hotel,
+            description=f'Booking {booking.booking_reference} checked in to room {room.room_number}',
+            metadata={'room_id': room.id, 'guests': len(guests)},
+        )
         # Send notification signal for check-in
         booking_checked_in.send(sender=self.__class__, booking=booking)
 
@@ -324,6 +395,7 @@ class BookingViewSet(viewsets.ModelViewSet):
         Process check-out for a booking.
         """
         booking = self.get_object()
+        self._require_staff(request, booking)
 
         # Check if booking can be checked out
         if booking.status != 'checked_in':
@@ -350,6 +422,14 @@ class BookingViewSet(viewsets.ModelViewSet):
             booking.room.status = 'cleaning'
             booking.room.save()
 
+        log_event(
+            request,
+            action='booking_check_out',
+            target=booking,
+            hotel=booking.hotel,
+            description=f'Booking {booking.booking_reference} checked out',
+            metadata={'additional_charges': str(additional_charges)},
+        )
         # Send notification signal for check-out
         booking_checked_out.send(sender=self.__class__, booking=booking)
 
@@ -371,6 +451,7 @@ class BookingViewSet(viewsets.ModelViewSet):
         - The booking status is 'confirmed'
         """
         booking = self.get_object()
+        self._require_staff(request, booking)
 
         # Check if booking can be marked as no-show
         if booking.status != 'confirmed':
@@ -397,6 +478,22 @@ class BookingViewSet(viewsets.ModelViewSet):
         booking.no_show_notes = notes
         booking.save()
 
+        # Persist no-show cancellation fee (100% of booking value)
+        try:
+            from payments.models import CancellationFee
+            if not CancellationFee.objects.filter(booking=booking).exists():
+                CancellationFee.create_for_booking(booking, is_no_show=True)
+        except Exception:
+            pass
+
+        log_event(
+            request,
+            action='booking_no_show',
+            target=booking,
+            hotel=booking.hotel,
+            description=f'Booking {booking.booking_reference} marked as no-show',
+            severity='warning',
+        )
         # Release the room if one was pre-assigned
         if booking.room:
             booking.room.status = 'available'
@@ -422,11 +519,26 @@ class OrderViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
 
-        if user.is_staff and user.role == 'admin':
+        if is_admin(user):
             return Order.objects.all()
 
         # Regular users and staff see only their own orders
         return Order.objects.filter(user=user)
+
+    def update(self, request, *args, **kwargs):
+        if not is_admin(request.user):
+            raise PermissionDenied('You cannot modify orders directly.')
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        if not is_admin(request.user):
+            raise PermissionDenied('You cannot modify orders directly.')
+        return super().partial_update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        if not is_admin(request.user):
+            raise PermissionDenied('Only administrators can delete orders.')
+        return super().destroy(request, *args, **kwargs)
 
     def get_serializer_class(self):
         if self.action == 'create':

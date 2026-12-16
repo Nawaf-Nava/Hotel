@@ -10,4 +10,8 @@ export { default as galleryService } from './galleryService';
 export { default as reportService } from './reportService';
 export { default as savedCardService } from './savedCardService';
 export { default as paymentService } from './paymentService';
+export { default as restaurantService } from './restaurantService';
+export { default as guestServiceService } from './guestServiceService';
+export { default as staffService } from './staffService';
+export { default as auditService } from './auditService';
 export { api, bookingsApi, API_BASE_URL } from './api';

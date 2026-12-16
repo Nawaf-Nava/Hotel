@@ -1,0 +1,139 @@
+"""Shared helpers for charging restaurant / extra-service orders to bookings."""
+
+from decimal import Decimal
+
+from django.db import transaction
+
+from core.audit import log_security_event
+from payments.models import BookingServiceCharge, Invoice, InvoiceItem
+
+
+def _find_open_invoice(booking):
+    """Return the booking's current open invoice, if one has been issued."""
+    return Invoice.objects.filter(
+        booking=booking,
+        status__in=['draft', 'issued', 'partially_paid'],
+    ).order_by('-created_at').first()
+
+
+@transaction.atomic
+def add_charge_to_booking(
+    booking,
+    *,
+    service_name,
+    amount,
+    item_type='other',
+    description=None,
+    added_by=None,
+    service=None,
+    quantity=1,
+    notes='',
+    source_type='',
+    source_id=None,
+):
+    """Record a booking service charge and add a line to an existing invoice.
+
+    Invoice generation is owned by the payments module. If the booking already
+    has an open invoice we append the line immediately; otherwise the
+    BookingServiceCharge is picked up when the invoice is later generated.
+    That avoids creating an incomplete draft invoice and prevents double
+    counting.
+
+    The amount must already be calculated server-side by the caller.
+    Returns the created BookingServiceCharge.
+    """
+    amount = Decimal(str(amount)).quantize(Decimal('0.01'))
+    if amount < 0:
+        raise ValueError('Charge amount cannot be negative.')
+
+    charge = BookingServiceCharge.objects.create(
+        booking=booking,
+        service=service,
+        service_name=service_name,
+        quantity=quantity,
+        unit_price=amount,
+        total_price=amount,
+        added_by=added_by,
+        notes=notes,
+        source_type=source_type or '',
+        source_id=source_id,
+    )
+
+    invoice = _find_open_invoice(booking)
+    if invoice is not None:
+        InvoiceItem.objects.create(
+            invoice=invoice,
+            item_type=item_type,
+            description=description or service_name,
+            quantity=quantity,
+            unit_price=amount,
+            total_price=amount,
+            date=charge.date_added,
+            service=service,
+            source_type=source_type or '',
+            source_id=source_id,
+        )
+        invoice.calculate_totals()
+    return charge
+
+
+@transaction.atomic
+def reverse_charge_from_booking(
+    booking,
+    *,
+    source_type,
+    source_id,
+    user=None,
+    description='',
+):
+    """Reverse a booking charge created for a restaurant/guest-service source.
+
+    Removes the matching BookingServiceCharge and any invoice line linked to
+    the same source, recalculates the affected invoice(s), and reduces the
+    booking's additional_charges total. Returns the reversed amount.
+    """
+    charges = BookingServiceCharge.objects.filter(
+        booking=booking,
+        source_type=source_type,
+        source_id=source_id,
+    )
+    reversed_amount = sum(
+        (Decimal(charge.total_price) for charge in charges),
+        Decimal('0.00'),
+    ).quantize(Decimal('0.01'))
+    charges.delete()
+
+    items = InvoiceItem.objects.filter(
+        invoice__booking=booking,
+        source_type=source_type,
+        source_id=source_id,
+    )
+    invoice_ids = list(items.values_list('invoice_id', flat=True).distinct())
+    items.delete()
+    for invoice in Invoice.objects.filter(id__in=invoice_ids):
+        invoice.calculate_totals()
+
+    if reversed_amount > 0:
+        booking.additional_charges = max(
+            Decimal('0'),
+            Decimal(booking.additional_charges or 0) - reversed_amount,
+        )
+        booking.save(update_fields=['additional_charges'])
+
+    if user is not None:
+        log_security_event(
+            user,
+            'financial',
+            'charge_reversed',
+            description=description or (
+                f'Reversed {source_type or "charge"} #{source_id} '
+                f'({reversed_amount}) on booking {booking.booking_reference}'
+            ),
+            metadata={
+                'booking_id': booking.id,
+                'source_type': source_type,
+                'source_id': source_id,
+                'amount': str(reversed_amount),
+            },
+        )
+    return reversed_amount

@@ -14,24 +14,50 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import base64
 import os
+import secrets
+import sys
 from pathlib import Path
+
 from decouple import config
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+TESTING = (
+    'pytest' in sys.modules
+    or 'test' in sys.argv
+    or bool(os.environ.get('PYTEST_CURRENT_TEST'))
+)
 
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-7ew9o51zb5fsf8-engvwhrc=e+%!+oh-3)jd09witu7uuk_ctx'
-
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = config('DEBUG', default=False, cast=bool)
 
-ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='localhost,127.0.0.1').split(',')
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in config(
+        'ALLOWED_HOSTS', default='localhost,127.0.0.1,testserver'
+    ).split(',')
+    if host.strip()
+]
+
+# SECURITY WARNING: keep the secret key used in production secret!
+# The key must be supplied via the environment in production. For local
+# development/testing an ephemeral key is generated when none is provided.
+SECRET_KEY = config('SECRET_KEY', default='')
+if not SECRET_KEY:
+    if DEBUG or TESTING or os.environ.get('DJANGO_ALLOW_INSECURE_KEY') == '1':
+        SECRET_KEY = secrets.token_urlsafe(50)
+    else:
+        raise ImproperlyConfigured(
+            'SECRET_KEY environment variable is required when DEBUG is False.'
+        )
 
 # Application definition
 
@@ -56,6 +82,9 @@ INSTALLED_APPS = [
     'hotels',
     'bookings',
     'payments',
+    'restaurants',
+    'guest_services',
+    'staff',
     'reports',
     'core',
 ]
@@ -65,7 +94,9 @@ MIDDLEWARE = [
     'django.contrib.sessions.middleware.SessionMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.common.CommonMiddleware',
-    'core.middleware.disable_csrf.DisableCSRFForAPIMiddleware',  # Custom: Disable CSRF for API endpoints
+    # CSRF remains enabled for session-based (browser/admin) requests.
+    # JWT-authenticated API views are CSRF-exempt by design because they do
+    # not rely on ambient cookies; do NOT disable CSRF globally.
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'authentication.middleware.PasswordExpirationMiddleware',  # Custom: Check password expiration for staff
@@ -101,41 +132,62 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-DB_NAME = os.environ.get('RDS_DB_NAME')
-DB_USERNAME = os.environ.get('RDS_USERNAME')
-DB_PASSWORD = os.environ.get('RDS_PASSWORD')
-DB_HOST = os.environ.get('RDS_HOST')
-DB_PORT = os.environ.get('PORT')
+DB_ENGINE = config('DB_ENGINE', default='django.db.backends.postgresql')
+if (
+    TESTING
+    and not os.environ.get('DB_ENGINE')
+    and not os.environ.get('RDS_DB_NAME')
+):
+    # Local/CI test runs without an explicit database configuration use an
+    # in-memory SQLite database so tests never depend on a running PostgreSQL.
+    DB_ENGINE = 'django.db.backends.sqlite3'
 
-
-DATABASES = {
-    'default': {
-        'ENGINE': config('DB_ENGINE', default='django.db.backends.postgresql'),
-        'NAME': config('RDS_DB_NAME', default='hotel_management_system'),
-        'USER': config('RDS_USERNAME', default='postgres'),
-        'PASSWORD': config('RDS_PASSWORD', default='123'),
-        'HOST': config('RDS_HOST', default='localhost'), 
-        'PORT': config('RDS_PORT', default='5432'),
+if DB_ENGINE == 'django.db.backends.sqlite3':
+    DATABASES = {
+        'default': {
+            'ENGINE': DB_ENGINE,
+            'NAME': config(
+                'RDS_DB_NAME',
+                default=':memory:' if TESTING else str(BASE_DIR / 'db.sqlite3'),
+            ),
+        }
     }
-}
-
-print("connection details:", DATABASES)
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': DB_ENGINE,
+            'NAME': config('RDS_DB_NAME', default='hotel_management_system'),
+            'USER': config('RDS_USERNAME', default='postgres'),
+            'PASSWORD': config('RDS_PASSWORD', default=''),
+            'HOST': config('RDS_HOST', default='localhost'),
+            'PORT': config('RDS_PORT', default='5432'),
+            'CONN_MAX_AGE': 60,
+        }
+    }
 
 # Redis Cache Configuration
-CACHES = {
-    'default': {
-        'BACKEND': 'django_redis.cache.RedisCache',
-        'LOCATION': config('REDIS_URL', default='redis://localhost:6379/1'),
-        'OPTIONS': {
-            'CLIENT_CLASS': 'django_redis.client.DefaultClient',
-            'CONNECTION_POOL_KWARGS': {'max_connections': 50},
-            'SOCKET_CONNECT_TIMEOUT': 5,
-            'SOCKET_TIMEOUT': 5,
-        },
-        'KEY_PREFIX': 'hms',
-        'TIMEOUT': 300,  # 5 minutes default timeout
+if TESTING:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+            'LOCATION': 'hms-test-cache',
+        }
     }
-}
+else:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django_redis.cache.RedisCache',
+            'LOCATION': config('REDIS_URL', default='redis://localhost:6379/1'),
+            'OPTIONS': {
+                'CLIENT_CLASS': 'django_redis.client.DefaultClient',
+                'CONNECTION_POOL_KWARGS': {'max_connections': 50},
+                'SOCKET_CONNECT_TIMEOUT': 5,
+                'SOCKET_TIMEOUT': 5,
+            },
+            'KEY_PREFIX': 'hms',
+            'TIMEOUT': 300,  # 5 minutes default timeout
+        }
+    }
 
 # Session backend using Redis (optional - improves performance)
 SESSION_ENGINE = 'django.contrib.sessions.backends.cache'
@@ -159,6 +211,9 @@ AUTH_PASSWORD_VALIDATORS = [
     },
     {
         'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator',
+    },
+    {
+        'NAME': 'core.validators.ComplexityPasswordValidator',
     },
 ]
 
@@ -202,7 +257,29 @@ REST_FRAMEWORK = {
         'rest_framework.filters.OrderingFilter',
     ),
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    # Rate limiting protects authentication, writes and expensive reports
+    # from brute-force and resource-exhaustion attacks.
+    'DEFAULT_THROTTLE_CLASSES': (
+        'rest_framework.throttling.AnonRateThrottle',
+        'rest_framework.throttling.UserRateThrottle',
+        'rest_framework.throttling.ScopedRateThrottle',
+    ),
+    'DEFAULT_THROTTLE_RATES': {
+        'anon': config('THROTTLE_ANON', default='60/min'),
+        'user': config('THROTTLE_USER', default='300/min'),
+        'auth': config('THROTTLE_AUTH', default='10/min'),
+        'sensitive': config('THROTTLE_SENSITIVE', default='30/min'),
+    },
 }
+
+# Password hashing: Argon2id is the preferred algorithm. PBKDF2 remains as
+# a fallback so existing password hashes continue to verify.
+PASSWORD_HASHERS = [
+    'django.contrib.auth.hashers.Argon2PasswordHasher',
+    'django.contrib.auth.hashers.PBKDF2PasswordHasher',
+    'django.contrib.auth.hashers.PBKDF2SHA1PasswordHasher',
+    'django.contrib.auth.hashers.ScryptPasswordHasher',
+]
 
 # JWT Configuration
 from datetime import timedelta
@@ -216,27 +293,37 @@ SIMPLE_JWT = {
     'ALGORITHM': 'HS256',
     'SIGNING_KEY': config('JWT_SECRET_KEY', default=SECRET_KEY),
     'AUTH_HEADER_TYPES': ('Bearer',),
+    # Only accept tokens issued by this service with standard claims.
+    'AUDIENCE': None,
+    'ISSUER': None,
+    'JWK_URL': None,
+    'LEEWAY': 0,
 }
 
 # CORS Configuration
+# Origins must be explicit. Wildcards are never combined with credentials.
+_cors_default = 'http://localhost:5173,http://127.0.0.1:5173'
 CORS_ALLOWED_ORIGINS = [
-    config('FRONTEND_URL', default='http://localhost:5173'),
-    'http://localhost:3000',  # Alternative React port
+    origin.strip()
+    for origin in config('CORS_ALLOWED_ORIGINS', default=_cors_default).split(',')
+    if origin.strip()
 ]
 
-CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOW_CREDENTIALS = config('CORS_ALLOW_CREDENTIALS', default=True, cast=bool)
+CORS_ALLOW_ALL_ORIGINS = False
 
-# CSRF Trusted Origins (for POST requests from frontend)
+# CSRF Trusted Origins (for session-based POST requests, e.g. admin login)
 CSRF_TRUSTED_ORIGINS = [
-    config('FRONTEND_URL', default='http://localhost:5173'),
-    'http://localhost:3000',  # Alternative React port
+    origin.strip()
+    for origin in config('CSRF_TRUSTED_ORIGINS', default=_cors_default).split(',')
+    if origin.strip()
 ]
 
 # Session Configuration
 SESSION_COOKIE_AGE = config('SESSION_COOKIE_AGE', default=900, cast=int)
 SESSION_SAVE_EVERY_REQUEST = True
 SESSION_COOKIE_HTTPONLY = True
-SESSION_COOKIE_SECURE = not DEBUG  # True in production with HTTPS
+SESSION_COOKIE_SECURE = not DEBUG and not TESTING  # True in production with HTTPS
 SESSION_COOKIE_SAMESITE = 'Lax'
 
 # API Documentation (drf-spectacular)
@@ -276,16 +363,86 @@ PASSWORD_RESET_TIMEOUT = 60 * 60
 
 # Field-level encryption key for sensitive data (passport/ID numbers, 2FA secrets)
 # Generate with: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-FIELD_ENCRYPTION_KEY = config('FIELD_ENCRYPTION_KEY', default=None)
+FIELD_ENCRYPTION_KEY = config('FIELD_ENCRYPTION_KEY', default='')
+if not FIELD_ENCRYPTION_KEY:
+    if DEBUG or TESTING or os.environ.get('DJANGO_ALLOW_INSECURE_KEY') == '1':
+        FIELD_ENCRYPTION_KEY = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
+    else:
+        raise ImproperlyConfigured(
+            'FIELD_ENCRYPTION_KEY environment variable is required when DEBUG is False.'
+        )
 
 # Security Settings
-# HSTS (HTTP Strict Transport Security) - only active in production (when DEBUG is False)
-if not DEBUG:
-    SECURE_HSTS_SECONDS = 31536000  # 1 year
+# Only trust X-Forwarded-Proto when the app is actually behind a trusted proxy.
+if config('USE_X_FORWARDED_PROTO', default=False, cast=bool):
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = 'same-origin'
+X_FRAME_OPTIONS = 'DENY'
+SECURE_CROSS_ORIGIN_OPENER_POLICY = 'same-origin'
+
+# HSTS (HTTP Strict Transport Security) - only active in production.
+# Test runs use plain HTTP test clients, so transport hardening is disabled
+# when TESTING is true even if DEBUG is false.
+if not DEBUG and not TESTING:
+    SECURE_HSTS_SECONDS = config('SECURE_HSTS_SECONDS', default=31536000, cast=int)
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
-    SECURE_HSTS_PRELOAD = True
-    SECURE_SSL_REDIRECT = True
-    SECURE_BROWSER_XSS_FILTER = True
-    SECURE_CONTENT_TYPE_NOSNIFF = True
-    X_FRAME_OPTIONS = 'DENY'
+    SECURE_HSTS_PRELOAD = config('SECURE_HSTS_PRELOAD', default=True, cast=bool)
+    SECURE_SSL_REDIRECT = config('SECURE_SSL_REDIRECT', default=True, cast=bool)
     CSRF_COOKIE_SECURE = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_HTTPONLY = True
+else:
+    SECURE_HSTS_SECONDS = 0
+    SECURE_SSL_REDIRECT = False
+    CSRF_COOKIE_SECURE = False
+    SESSION_COOKIE_SECURE = False
+
+# Restrict the size of uploads / JSON payloads (DoS mitigation).
+DATA_UPLOAD_MAX_MEMORY_SIZE = config(
+    'DATA_UPLOAD_MAX_MEMORY_SIZE', default=10 * 1024 * 1024, cast=int
+)
+FILE_UPLOAD_MAX_MEMORY_SIZE = config(
+    'FILE_UPLOAD_MAX_MEMORY_SIZE', default=10 * 1024 * 1024, cast=int
+)
+
+# Logging: never log secrets, tokens, passwords or raw request bodies.
+LOG_LEVEL = config('LOG_LEVEL', default='INFO' if not DEBUG else 'DEBUG')
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'standard': {
+            'format': '{asctime} {levelname} {name} {message}',
+            'style': '{',
+        },
+    },
+    'handlers': {
+        'console': {
+            'class': 'logging.StreamHandler',
+            'formatter': 'standard',
+        },
+    },
+    'root': {
+        'handlers': ['console'],
+        'level': LOG_LEVEL,
+    },
+    'loggers': {
+        'django': {
+            'handlers': ['console'],
+            'level': LOG_LEVEL,
+            'propagate': False,
+        },
+        'django.security': {
+            'handlers': ['console'],
+            'level': 'WARNING',
+            'propagate': False,
+        },
+        'security': {
+            'handlers': ['console'],
+            'level': 'INFO',
+            'propagate': False,
+        },
+    },
+}

@@ -1,0 +1,8 @@
+# OWASP ZAP Baseline rules (TSV: ruleId<TAB>action<TAB>description)
+# -I is passed in CI: informational findings are reported but do not fail.
+# Only same-origin local test targets are scanned in CI.
+10021	WARN	X-Content-Type-Options Header Missing
+10020	WARN	Missing Anti-clickjacking Header
+10038	WARN	Content Security Policy (CSP) Header Not Set
+10035	WARN	Strict-Transport-Security Header Not Set (expected on local HTTP test target)
+10063	IGNORE	Permissions Policy Header Not Set

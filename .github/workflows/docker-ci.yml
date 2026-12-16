@@ -5,7 +5,7 @@ on:
     branches: [ development, staging, main ]
     paths:
       - 'Dockerfile*'
-      - 'docker-compose.yml'
+      - 'docker-compose*.yml'
       - 'backend/**'
       - 'frontend/**'
       - '.github/workflows/docker-ci.yml'
@@ -13,7 +13,7 @@ on:
     branches: [ development, staging, main ]
     paths:
       - 'Dockerfile*'
-      - 'docker-compose.yml'
+      - 'docker-compose*.yml'
       - 'backend/**'
       - 'frontend/**'
       - '.github/workflows/docker-ci.yml'
@@ -22,144 +22,70 @@ jobs:
   docker-build:
     name: Build Docker Images
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
-
-      - name: Create .env file for testing
-        run: |
-          cat > .env << EOF
-          DEBUG=True
-          SECRET_KEY=test-secret-key-for-docker-build
-          ALLOWED_HOSTS=localhost,127.0.0.1,backend
-          RDS_DB_NAME=hotel_management_system
-          RDS_USERNAME=postgres
-          RDS_PASSWORD=postgres123
-          RDS_HOST=db
-          RDS_PORT=5432
-          REDIS_URL=redis://redis:6379/0
-          JWT_ACCESS_TOKEN_LIFETIME=15
-          JWT_REFRESH_TOKEN_LIFETIME=7
-          FRONTEND_URL=http://localhost:5173
-          EOF
-
       - name: Build Backend Docker Image
+        run: docker build -f Dockerfile.backend -t hotel-backend:test .
+      - name: Build Frontend Docker Image
+        run: docker build -f frontend/Dockerfile.frontend -t hotel-frontend:test ./frontend
+      - name: Verify images exist
+        run: docker images | grep hotel
+      - name: Verify backend runs as non-root and uses Gunicorn
         run: |
-          if [ -f "Dockerfile.backend" ]; then
-            docker build -f Dockerfile.backend -t hotel-backend:test .
-          elif [ -f "backend/Dockerfile" ]; then
-            docker build -f backend/Dockerfile -t hotel-backend:test ./backend
-          else
-            echo "No backend Dockerfile found"
-            exit 1
-          fi
-
-      - name: Build Frontend Docker Image (if exists)
-        run: |
-          if [ -f "Dockerfile.frontend" ]; then
-            docker build -f Dockerfile.frontend -t hotel-frontend:test .
-          elif [ -f "frontend/Dockerfile" ]; then
-            docker build -f frontend/Dockerfile -t hotel-frontend:test ./frontend
-          else
-            echo "No frontend Dockerfile found, skipping"
-          fi
-        continue-on-error: true
-
-      - name: Verify Docker images
-        run: |
-          docker images | grep hotel
-
-      - name: Test Backend container starts
-        run: |
-          docker run --rm -d --name test-backend \
-            -e DEBUG=True \
-            -e SECRET_KEY=test-key \
-            -e ALLOWED_HOSTS=* \
-            hotel-backend:test
-
-          sleep 10
-
-          # Check if container is still running
-          if docker ps | grep test-backend; then
-            echo "Backend container started successfully"
-            docker logs test-backend
-            docker stop test-backend
-          else
-            echo "Backend container failed to start"
-            docker logs test-backend || true
-            exit 1
-          fi
+          test "$(docker image inspect hotel-backend:test --format '{{.Config.User}}')" = "app"
+          docker image inspect hotel-backend:test --format '{{json .Config.Cmd}}' | grep -q gunicorn
 
   docker-compose-validation:
     name: Validate Docker Compose
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-
-      - name: Create .env file
+      - name: Create .env file for validation
         run: |
           cat > .env << EOF
-          DEBUG=True
-          SECRET_KEY=test-secret-key-for-docker-compose
+          DEBUG=False
+          SECRET_KEY=ci-compose-secret-key-with-at-least-fifty-characters-long-123456
+          JWT_SECRET_KEY=ci-compose-jwt-key-with-at-least-fifty-characters-long-123456
+          FIELD_ENCRYPTION_KEY=rIFQaW9d68pdTqlqRFx3h4ctUKPP2e6o6tSprLOv8To=
           ALLOWED_HOSTS=localhost,127.0.0.1,backend
+          CORS_ALLOWED_ORIGINS=http://localhost:5173
+          CSRF_TRUSTED_ORIGINS=http://localhost:5173
           RDS_DB_NAME=hotel_management_system
           RDS_USERNAME=postgres
-          RDS_PASSWORD=postgres123
+          RDS_PASSWORD=ci_strong_password
           RDS_HOST=db
           RDS_PORT=5432
-          REDIS_URL=redis://redis:6379/0
-          JWT_ACCESS_TOKEN_LIFETIME=15
-          JWT_REFRESH_TOKEN_LIFETIME=7
+          REDIS_URL=redis://redis:6379/1
+          CELERY_BROKER_URL=redis://redis:6379/0
+          CELERY_RESULT_BACKEND=redis://redis:6379/0
           FRONTEND_URL=http://localhost:5173
+          SECURE_SSL_REDIRECT=False
           EOF
-
       - name: Validate docker-compose.yml
         run: docker compose config
-
-      - name: Build services with docker-compose
+      - name: Validate production compose override
+        run: docker compose -f docker-compose.yml -f docker-compose.prod.yml config
+      - name: Build services
         run: docker compose build
-
       - name: Start services
         run: docker compose up -d
-
-      - name: Wait for services to be healthy
+      - name: Wait for backend health
         run: |
-          echo "Waiting for services to start..."
-          sleep 30
-
-          echo "Checking service status..."
-          docker compose ps
-
-      - name: Check backend health
-        run: |
-          # Wait for backend to be ready
           for i in {1..30}; do
-            if docker compose exec -T backend python manage.py check 2>/dev/null; then
-              echo "Backend is healthy"
-              break
+            if curl -fsS http://127.0.0.1:8000/health/ >/dev/null 2>&1; then
+              echo "Backend is healthy"; exit 0
             fi
-            echo "Waiting for backend... ($i/30)"
             sleep 2
           done
-
-      - name: Check database connection
-        run: |
-          docker compose exec -T backend python manage.py migrate --check || true
-
+          docker compose logs backend
+          exit 1
       - name: Show service logs
         if: always()
-        run: |
-          echo "=== Backend Logs ==="
-          docker compose logs backend
-          echo "=== Database Logs ==="
-          docker compose logs db
-
+        run: docker compose logs
       - name: Cleanup
         if: always()
         run: docker compose down -v

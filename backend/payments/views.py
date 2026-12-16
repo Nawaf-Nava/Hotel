@@ -5,9 +5,13 @@ from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from django.core.mail import send_mail
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
-from decimal import Decimal
+from django.utils.dateparse import parse_date
+from decimal import Decimal, InvalidOperation
 import uuid
 
 from .models import Payment, Invoice, InvoiceItem, BookingServiceCharge, CancellationFee, SavedCard
@@ -19,6 +23,42 @@ from .serializers import (
 )
 from bookings.models import Booking
 from hotels.models import AncillaryService
+from core.permissions import (
+    is_admin, is_manager, is_staff_role, can_manage_hotel,
+)
+from core.audit import log_event
+
+
+def _scoped_bookings(user):
+    """Return a Booking queryset limited to what the user may access."""
+    from hotels.models import Hotel
+
+    if not getattr(user, 'is_authenticated', False):
+        return Booking.objects.none()
+    if is_admin(user):
+        return Booking.objects.all()
+    if is_manager(user):
+        return Booking.objects.filter(hotel__in=Hotel.objects.filter(manager=user))
+    if is_staff_role(user):
+        from core.permissions import accessible_hotels
+        return Booking.objects.filter(hotel__in=accessible_hotels(user))
+    return Booking.objects.filter(user=user)
+
+
+def _require_staff(request):
+    if not is_staff_role(request.user):
+        raise PermissionDenied('Only hotel staff can perform this action.')
+
+
+def _require_hotel_manager_or_staff(request, booking, manager_only=False):
+    _require_staff(request)
+    if manager_only and not (is_admin(request.user) or is_manager(request.user)):
+        raise PermissionDenied('Only hotel managers or administrators can perform this action.')
+    hotel = getattr(booking, 'hotel', None)
+    if hotel is None and getattr(booking, 'room', None):
+        hotel = booking.room.hotel
+    if not can_manage_hotel(request.user, hotel):
+        raise PermissionDenied('You do not have access to this hotel.')
 
 
 class PaymentViewSet(viewsets.ModelViewSet):
@@ -27,27 +67,90 @@ class PaymentViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        queryset = Payment.objects.all().select_related('booking', 'processed_by')
+        queryset = Payment.objects.filter(
+            booking__in=_scoped_bookings(self.request.user)
+        ).select_related('booking', 'processed_by')
 
-        # Filter by booking
         booking_id = self.request.query_params.get('booking')
         if booking_id:
             queryset = queryset.filter(booking_id=booking_id)
 
-        # Filter by status
         payment_status = self.request.query_params.get('status')
         if payment_status:
             queryset = queryset.filter(status=payment_status)
 
         return queryset.order_by('-created_at')
 
-    def perform_create(self, serializer):
-        serializer.save(processed_by=self.request.user)
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        booking = serializer.validated_data['booking']
+        user = request.user
+
+        is_owner = booking.user_id == user.id
+        is_hotel_staff = is_staff_role(user) and can_manage_hotel(user, booking.hotel)
+        if not (is_owner or is_hotel_staff):
+            raise PermissionDenied('You can only make payments for your own bookings.')
+
+        amount = serializer.validated_data['amount']
+        if amount <= 0:
+            raise ValidationError({'amount': 'Payment amount must be positive.'})
+
+        total_paid = sum(
+            (p.amount - p.refund_amount)
+            for p in booking.payments.filter(status__in=['completed', 'partially_refunded'])
+        )
+        outstanding = (booking.total_price or Decimal('0')) - total_paid
+        if outstanding < 0:
+            outstanding = Decimal('0')
+        if amount > outstanding + Decimal('0.01'):
+            raise ValidationError(
+                {'amount': 'Payment amount cannot exceed the outstanding balance.'}
+            )
+
+        with transaction.atomic():
+            payment = serializer.save(
+                processed_by=user,
+                status='completed',
+                processed_at=timezone.now(),
+                transaction_id=f"TXN-{uuid.uuid4().hex[:12].upper()}",
+            )
+            payment._update_booking_payment_status()
+            log_event(
+                request,
+                action='payment_create',
+                target=payment,
+                hotel=booking.hotel,
+                description=f'Payment {payment.payment_reference} of {payment.amount} recorded for booking {booking.booking_reference}',
+                metadata={'booking_id': booking.id, 'amount_paid': str(amount)},
+            )
+
+        return Response(
+            PaymentSerializer(payment).data,
+            status=status.HTTP_201_CREATED,
+            headers=self.get_success_headers(serializer.data),
+        )
+
+    def update(self, request, *args, **kwargs):
+        if not is_admin(request.user):
+            raise PermissionDenied('Payments cannot be modified after creation.')
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        if not is_admin(request.user):
+            raise PermissionDenied('Payments cannot be modified after creation.')
+        return super().partial_update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        if not is_admin(request.user):
+            raise PermissionDenied('Only administrators can delete payments.')
+        return super().destroy(request, *args, **kwargs)
 
     @action(detail=True, methods=['post'])
     def process(self, request, pk=None):
         """Process a pending payment"""
         payment = self.get_object()
+        _require_hotel_manager_or_staff(request, payment.booking)
 
         if payment.status != 'pending':
             return Response(
@@ -55,51 +158,111 @@ class PaymentViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        payment.status = 'completed'
-        payment.processed_at = timezone.now()
-        payment.processed_by = request.user
-        payment.transaction_id = f"TXN-{uuid.uuid4().hex[:12].upper()}"
-        payment.save()
+        with transaction.atomic():
+            payment.transaction_id = (
+                payment.transaction_id or f"TXN-{uuid.uuid4().hex[:12].upper()}"
+            )
+            payment.process_payment(staff_user=request.user)
 
-        # Update invoice if exists
-        try:
-            invoice = Invoice.objects.get(booking=payment.booking)
-            invoice.amount_paid += payment.amount
-            if invoice.amount_paid >= invoice.total_amount:
-                invoice.status = 'paid'
-            else:
-                invoice.status = 'partially_paid'
-            invoice.save()
-        except Invoice.DoesNotExist:
-            pass
+            invoice = Invoice.objects.filter(
+                booking=payment.booking
+            ).exclude(status='cancelled').order_by('-created_at').first()
+            if invoice is not None:
+                invoice.mark_paid(payment.amount)
+            log_event(
+                request,
+                action='payment_process',
+                target=payment,
+                hotel=payment.booking.hotel,
+                description=f'Payment {payment.payment_reference} processed by {request.user.username}',
+                metadata={
+                    'booking_id': payment.booking_id,
+                    'amount': str(payment.amount),
+                },
+            )
 
         return Response(PaymentSerializer(payment).data)
 
     @action(detail=True, methods=['post'])
     def refund(self, request, pk=None):
-        """Refund a completed payment"""
+        """Refund a completed payment (manager/admin only)"""
         payment = self.get_object()
+        _require_hotel_manager_or_staff(request, payment.booking, manager_only=True)
 
-        if payment.status != 'completed':
+        if payment.status not in ['completed', 'partially_refunded']:
             return Response(
                 {'error': 'Only completed payments can be refunded'},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        refund_amount = Decimal(request.data.get('amount', payment.amount))
+        try:
+            refund_amount = Decimal(str(request.data.get('amount', payment.amount)))
+        except (InvalidOperation, TypeError, ValueError):
+            return Response(
+                {'error': 'Invalid refund amount'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
         refund_reason = request.data.get('reason', '')
 
-        if refund_amount > payment.amount:
+        remaining = (Decimal(payment.amount) - Decimal(payment.refund_amount or 0)).quantize(
+            Decimal('0.01')
+        )
+        if refund_amount <= 0:
             return Response(
-                {'error': 'Refund amount cannot exceed payment amount'},
+                {'error': 'Refund amount must be positive'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        if refund_amount > remaining:
+            return Response(
+                {'error': 'Refund amount cannot exceed the remaining refundable amount'},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        payment.status = 'refunded'
-        payment.refund_amount = refund_amount
-        payment.refund_reason = refund_reason
-        payment.refunded_at = timezone.now()
-        payment.save()
+        try:
+            with transaction.atomic():
+                payment.process_refund(refund_amount, refund_reason, staff_user=request.user)
+                payment._update_booking_payment_status()
+                # Keep the booking's active invoice consistent with the
+                # refunded payment so balance_due does not stay stale.
+                invoice = Invoice.objects.filter(
+                    booking=payment.booking
+                ).exclude(status='cancelled').order_by('-created_at').first()
+                if invoice is not None and invoice.amount_paid > 0:
+                    invoice.amount_paid = max(
+                        Decimal('0'),
+                        (Decimal(invoice.amount_paid) - refund_amount).quantize(
+                            Decimal('0.01')
+                        ),
+                    )
+                    if invoice.total_amount > 0 and invoice.amount_paid >= invoice.total_amount:
+                        invoice.status = 'paid'
+                    elif invoice.amount_paid > 0:
+                        invoice.status = 'partially_paid'
+                    elif invoice.issued_date:
+                        invoice.status = 'issued'
+                    else:
+                        invoice.status = 'draft'
+                    invoice.save(update_fields=['amount_paid', 'status', 'updated_at'])
+                log_event(
+                    request,
+                    action='payment_refund',
+                    target=payment,
+                    hotel=payment.booking.hotel,
+                    description=f'Refund of {refund_amount} processed for payment {payment.payment_reference}',
+                    severity='warning',
+                    metadata={
+                        'booking_id': payment.booking_id,
+                        'refund_amount': str(refund_amount),
+                        'remaining_after': str(
+                            Decimal(payment.amount) - Decimal(payment.refund_amount)
+                        ),
+                        'reason': refund_reason,
+                    },
+                )
+        except ValueError as exc:
+            return Response(
+                {'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST
+            )
 
         return Response(PaymentSerializer(payment).data)
 
@@ -110,23 +273,45 @@ class InvoiceViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        queryset = Invoice.objects.all().select_related('booking').prefetch_related('items')
+        queryset = Invoice.objects.filter(
+            booking__in=_scoped_bookings(self.request.user)
+        ).select_related('booking').prefetch_related('items')
 
-        # Filter by booking
         booking_id = self.request.query_params.get('booking')
         if booking_id:
             queryset = queryset.filter(booking_id=booking_id)
 
-        # Filter by status
         invoice_status = self.request.query_params.get('status')
         if invoice_status:
             queryset = queryset.filter(status=invoice_status)
 
         return queryset.order_by('-created_at')
 
+    def create(self, request, *args, **kwargs):
+        _require_staff(request)
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        booking = serializer.validated_data.get('booking')
+        if booking and not can_manage_hotel(request.user, booking.hotel):
+            raise PermissionDenied('You do not have access to this hotel.')
+        return super().create(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        _require_hotel_manager_or_staff(request, self.get_object().booking)
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        _require_hotel_manager_or_staff(request, self.get_object().booking)
+        return super().partial_update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        _require_hotel_manager_or_staff(request, self.get_object().booking, manager_only=True)
+        return super().destroy(request, *args, **kwargs)
+
     @action(detail=False, methods=['post'])
     def generate(self, request):
-        """Generate an invoice for a booking"""
+        """Generate an itemized invoice for a booking (staff only)"""
+        _require_staff(request)
         serializer = CreateInvoiceSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -135,94 +320,201 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         notes = serializer.validated_data.get('notes', '')
 
         try:
-            booking = Booking.objects.select_related('room', 'room__hotel', 'guest').get(id=booking_id)
+            booking = Booking.objects.select_related(
+                'user', 'hotel', 'room', 'room__hotel'
+            ).prefetch_related('booking_rooms__room').get(id=booking_id)
         except Booking.DoesNotExist:
             return Response(
                 {'error': 'Booking not found'},
                 status=status.HTTP_404_NOT_FOUND
             )
 
-        # Check if invoice already exists
+        hotel = booking.hotel or (booking.room.hotel if booking.room else None)
+        if not can_manage_hotel(request.user, hotel):
+            raise PermissionDenied('You do not have access to this hotel.')
+
         if Invoice.objects.filter(booking=booking).exists():
             return Response(
                 {'error': 'Invoice already exists for this booking'},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        with transaction.atomic():
-            # Calculate room charges
-            nights = (booking.check_out_date - booking.check_in_date).days
-            room_rate = booking.room.price_per_night
-            room_total = room_rate * nights
+        guest = booking.user
+        guest_name = guest.get_full_name() or guest.username
+        guest_address = ' '.join(filter(None, [
+            getattr(guest, 'address', ''),
+            getattr(guest, 'city', ''),
+            getattr(guest, 'postal_code', ''),
+            getattr(guest, 'country', ''),
+        ])).strip()
+        hotel_name = hotel.name if hotel else 'Hotel'
+        hotel_address = ''
+        if hotel:
+            hotel_address = ' '.join(filter(None, [
+                hotel.address, hotel.city, hotel.country
+            ])).strip() or hotel.location
 
-            # Create invoice
+        nights = max(booking.number_of_nights, 1)
+
+        with transaction.atomic():
             invoice = Invoice.objects.create(
                 booking=booking,
-                subtotal=room_total,
+                subtotal=Decimal('0.00'),
                 tax_amount=Decimal('0.00'),
                 discount_amount=Decimal('0.00'),
-                total_amount=room_total,
-                guest_name=f"{booking.guest.first_name} {booking.guest.last_name}",
-                guest_email=booking.guest.email,
-                hotel_name=booking.room.hotel.name,
-                notes=notes
+                total_amount=Decimal('0.00'),
+                guest_name=guest_name,
+                guest_email=guest.email or '',
+                guest_address=guest_address,
+                hotel_name=hotel_name,
+                hotel_address=hotel_address or 'N/A',
+                notes=notes,
             )
 
-            # Add room charge item
-            InvoiceItem.objects.create(
-                invoice=invoice,
-                item_type='room',
-                description=f"{booking.room.room_type} Room - {nights} night(s)",
-                quantity=nights,
-                unit_price=room_rate,
-                total_price=room_total,
-                date=booking.check_in_date
-            )
-
-            # Add service charges if requested
-            if include_service_charges:
-                service_charges = BookingServiceCharge.objects.filter(booking=booking)
-                for charge in service_charges:
+            subtotal = Decimal('0.00')
+            booking_rooms = list(booking.booking_rooms.select_related('room'))
+            if booking_rooms:
+                for br in booking_rooms:
+                    br_nights = br.number_of_nights or nights
+                    rate = br.price_per_night
+                    line_total = br.total_price
+                    room_label = br.room_type_category or (
+                        br.room.room_type_category if br.room else 'Room'
+                    )
+                    room_number = br.room.room_number if br.room else ''
                     InvoiceItem.objects.create(
                         invoice=invoice,
-                        item_type='service',
+                        item_type='room_charge',
+                        description=f"{room_label} Room {room_number} - {br_nights} night(s)".strip(),
+                        quantity=br_nights,
+                        unit_price=rate,
+                        total_price=line_total,
+                        date=br.check_in_date or booking.check_in_date,
+                    )
+                    subtotal += line_total
+            elif booking.room:
+                room_rate = (booking.total_price / nights) if nights else booking.total_price
+                InvoiceItem.objects.create(
+                    invoice=invoice,
+                    item_type='room_charge',
+                    description=(
+                        f"{booking.room.room_type_category} Room "
+                        f"{booking.room.room_number} - {nights} night(s)"
+                    ),
+                    quantity=nights,
+                    unit_price=room_rate,
+                    total_price=booking.total_price,
+                    date=booking.check_in_date,
+                )
+                subtotal += booking.total_price
+            else:
+                InvoiceItem.objects.create(
+                    invoice=invoice,
+                    item_type='room_charge',
+                    description=f"Room charges - {nights} night(s)",
+                    quantity=nights,
+                    unit_price=(booking.total_price / nights) if nights else booking.total_price,
+                    total_price=booking.total_price,
+                    date=booking.check_in_date,
+                )
+                subtotal += booking.total_price
+
+            if include_service_charges:
+                item_type_by_source = {
+                    'restaurant_order': 'restaurant',
+                    'service_request': 'extra_service',
+                }
+                for charge in BookingServiceCharge.objects.filter(booking=booking):
+                    InvoiceItem.objects.create(
+                        invoice=invoice,
+                        item_type=item_type_by_source.get(
+                            charge.source_type, 'ancillary_service'
+                        ),
                         description=charge.service_name,
                         quantity=charge.quantity,
                         unit_price=charge.unit_price,
                         total_price=charge.total_price,
                         date=charge.date_added,
-                        service=charge.service
+                        service=charge.service,
+                        source_type=charge.source_type,
+                        source_id=charge.source_id,
                     )
-                    invoice.subtotal += charge.total_price
-                    invoice.total_amount += charge.total_price
+                    subtotal += charge.total_price
 
-                invoice.save()
-
-            # Add cancellation fee if applicable
             try:
                 cancellation_fee = CancellationFee.objects.get(booking=booking, waived=False)
                 InvoiceItem.objects.create(
                     invoice=invoice,
-                    item_type='fee',
+                    item_type='cancellation_fee',
                     description=f"Cancellation Fee ({cancellation_fee.get_fee_type_display()})",
                     quantity=1,
                     unit_price=cancellation_fee.fee_amount,
                     total_price=cancellation_fee.fee_amount,
-                    date=cancellation_fee.cancellation_date
+                    date=cancellation_fee.cancellation_date.date(),
                 )
-                invoice.subtotal += cancellation_fee.fee_amount
-                invoice.total_amount += cancellation_fee.fee_amount
-                invoice.save()
+                subtotal += cancellation_fee.fee_amount
             except CancellationFee.DoesNotExist:
                 pass
+
+            invoice.subtotal = subtotal
+            invoice.total_amount = subtotal + invoice.tax_amount - invoice.discount_amount
+            invoice.save(update_fields=['subtotal', 'total_amount'])
+            log_event(
+                request,
+                action='invoice_generate',
+                target=invoice,
+                hotel=hotel,
+                description=f'Invoice {invoice.invoice_number} generated for booking {booking.booking_reference}',
+                metadata={'booking_id': booking.id, 'total': str(invoice.total_amount)},
+            )
 
         return Response(InvoiceSerializer(invoice).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['post'])
     def send_email(self, request, pk=None):
-        """Send invoice via email"""
+        """Send the invoice to the guest email address on record."""
         invoice = self.get_object()
-        return Response({'message': f'Invoice {invoice.invoice_number} sent to {invoice.guest_email}'})
+        _require_hotel_manager_or_staff(request, invoice.booking)
+        recipient = (invoice.guest_email or '').strip()
+        if not recipient:
+            raise ValidationError({'guest_email': 'Invoice has no guest email address.'})
+
+        lines = [
+            f'Invoice {invoice.invoice_number}',
+            f'Hotel: {invoice.hotel_name}',
+            f'Guest: {invoice.guest_name}',
+            f'Total: {invoice.currency} {invoice.total_amount}',
+            f'Amount paid: {invoice.currency} {invoice.amount_paid}',
+            f'Balance due: {invoice.currency} {invoice.balance_due}',
+            f'Status: {invoice.get_status_display()}',
+        ]
+        try:
+            sent = send_mail(
+                subject=f'Invoice {invoice.invoice_number} - {invoice.hotel_name}',
+                message='\n'.join(lines),
+                from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', None),
+                recipient_list=[recipient],
+                fail_silently=False,
+            )
+        except Exception:
+            raise ValidationError(
+                {'detail': 'Invoice email could not be sent. Check mail configuration.'}
+            )
+        if not sent:
+            raise ValidationError({'detail': 'Invoice email was not accepted by the mail backend.'})
+
+        log_event(
+            request,
+            action='invoice_email_sent',
+            target=invoice,
+            hotel=invoice.booking.hotel,
+            description=f'Invoice {invoice.invoice_number} emailed to {recipient}',
+            metadata={'invoice_id': invoice.id, 'recipient': recipient},
+        )
+        return Response({
+            'message': f'Invoice {invoice.invoice_number} sent to {recipient}',
+            'sent': True,
+        })
 
 
 class BookingServiceChargeViewSet(viewsets.ModelViewSet):
@@ -231,14 +523,46 @@ class BookingServiceChargeViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        queryset = BookingServiceCharge.objects.all().select_related('booking', 'service', 'added_by')
+        queryset = BookingServiceCharge.objects.filter(
+            booking__in=_scoped_bookings(self.request.user)
+        ).select_related('booking', 'service', 'added_by')
 
-        # Filter by booking
         booking_id = self.request.query_params.get('booking')
         if booking_id:
             queryset = queryset.filter(booking_id=booking_id)
 
         return queryset.order_by('-created_at')
+
+    def create(self, request, *args, **kwargs):
+        _require_staff(request)
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        booking = serializer.validated_data.get('booking')
+        service = serializer.validated_data.get('service')
+        if booking is None:
+            raise ValidationError({'booking': 'Booking is required.'})
+        if not can_manage_hotel(request.user, booking.hotel):
+            raise PermissionDenied('You do not have access to this hotel.')
+        if service is None:
+            raise ValidationError({'service': 'Service is required.'})
+        if service.hotel_id != booking.hotel_id:
+            raise ValidationError({'service': 'Service does not belong to the booking hotel.'})
+        return super().create(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        charge = self.get_object()
+        _require_hotel_manager_or_staff(request, charge.booking)
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        charge = self.get_object()
+        _require_hotel_manager_or_staff(request, charge.booking)
+        return super().partial_update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        charge = self.get_object()
+        _require_hotel_manager_or_staff(request, charge.booking)
+        return super().destroy(request, *args, **kwargs)
 
     def perform_create(self, serializer):
         service = serializer.validated_data.get('service')
@@ -246,7 +570,6 @@ class BookingServiceChargeViewSet(viewsets.ModelViewSet):
         persons = serializer.validated_data.get('persons', 1)
         days = serializer.validated_data.get('days', 1)
 
-        # Calculate total price based on pricing type
         unit_price = service.price
         if service.pricing_type == 'per_booking':
             total_price = unit_price * quantity
@@ -310,6 +633,23 @@ class SavedCardViewSet(viewsets.ModelViewSet):
             return SavedCardUpdateSerializer
         return SavedCardSerializer
 
+    def create(self, request, *args, **kwargs):
+        """Create a saved card and return only the safe display fields."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        card = serializer.save()
+        log_event(
+            request,
+            action='saved_card_created',
+            target=card,
+            hotel=None,
+            description=f'Guest saved a {card.card_type} card ending {card.last_four}',
+        )
+        return Response(
+            SavedCardSerializer(card).data,
+            status=status.HTTP_201_CREATED,
+        )
+
     def perform_destroy(self, instance):
         """Soft delete by marking as inactive"""
         instance.is_active = False
@@ -317,24 +657,27 @@ class SavedCardViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def set_default(self, request, pk=None):
-        """Set a card as the default payment method"""
+        """Set a card as the default payment method (only one per user)."""
         card = self.get_object()
-        card.is_default = True
-        card.save()
+        with transaction.atomic():
+            SavedCard.objects.filter(
+                user=request.user, is_default=True
+            ).exclude(pk=card.pk).update(is_default=False)
+            card.is_default = True
+            card.save()
         return Response(SavedCardSerializer(card).data)
 
     @action(detail=False, methods=['get'])
     def default(self, request):
         """Get the user's default card"""
-        try:
-            card = SavedCard.objects.get(
-                user=request.user,
-                is_default=True,
-                is_active=True
-            )
-            return Response(SavedCardSerializer(card).data)
-        except SavedCard.DoesNotExist:
+        card = SavedCard.objects.filter(
+            user=request.user,
+            is_default=True,
+            is_active=True
+        ).first()
+        if card is None:
             return Response(
                 {'error': 'No default card set'},
                 status=status.HTTP_404_NOT_FOUND
             )
+        return Response(SavedCardSerializer(card).data)

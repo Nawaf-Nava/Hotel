@@ -22,10 +22,41 @@ from .serializers import (
     AncillaryServiceSerializer
 )
 from .permissions import (
-    IsStaffOrReadOnly, IsHotelManager, HotelObjectPermission
+    IsStaffOrReadOnly, IsHotelManager, HotelObjectPermission,
+    ManagerAdminHotelScopedPermission,
 )
+from core.permissions import (
+    HotelScopedObjectPermission, is_admin, is_staff_role, can_manage_hotel,
+)
+from rest_framework.exceptions import PermissionDenied
 from .services import PricingCalculator, BookingService
 from .pagination import FlexiblePageNumberPagination
+
+
+class HotelScopedWriteMixin:
+    """Enforce hotel-level access control on create() for scoped models."""
+    allow_front_desk = True
+
+    def _resolve_hotel(self, validated_data):
+        hotel = validated_data.get('hotel')
+        if hotel is not None:
+            return hotel
+        for key in ('room', 'gallery', 'category', 'amenity', 'service'):
+            related = validated_data.get(key)
+            if related is None:
+                continue
+            hotel = getattr(related, 'hotel', None)
+            if hotel is not None:
+                return hotel
+        return None
+
+    def perform_create(self, serializer):
+        hotel = self._resolve_hotel(serializer.validated_data)
+        if hotel is not None and not can_manage_hotel(
+            self.request.user, hotel, allow_front_desk=self.allow_front_desk
+        ):
+            raise PermissionDenied('You do not have access to this hotel.')
+        serializer.save()
 
 
 # ============== Hotel ViewSets ==============
@@ -33,7 +64,21 @@ from .pagination import FlexiblePageNumberPagination
 class HotelViewSet(viewsets.ModelViewSet):
     """ViewSet for Hotel CRUD operations"""
     queryset = Hotel.objects.all()
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly]
+    permission_classes = [
+        permissions.IsAuthenticatedOrReadOnly,
+        IsStaffOrReadOnly,
+        ManagerAdminHotelScopedPermission,
+    ]
+
+    def create(self, request, *args, **kwargs):
+        if not is_admin(request.user):
+            raise PermissionDenied('Only administrators can create hotels.')
+        return super().create(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        if not is_admin(request.user):
+            raise PermissionDenied('Only administrators can delete hotels.')
+        return super().destroy(request, *args, **kwargs)
 
     def get_serializer_class(self):
         if self.action == 'list':
@@ -68,10 +113,14 @@ class HotelViewSet(viewsets.ModelViewSet):
 
 # ============== Room ViewSets ==============
 
-class RoomViewSet(viewsets.ModelViewSet):
+class RoomViewSet(HotelScopedWriteMixin, viewsets.ModelViewSet):
     """ViewSet for Room CRUD operations"""
     queryset = Room.objects.all()
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly]
+    permission_classes = [
+        permissions.IsAuthenticatedOrReadOnly,
+        IsStaffOrReadOnly,
+        HotelScopedObjectPermission,
+    ]
     pagination_class = FlexiblePageNumberPagination
 
     def get_serializer_class(self):
@@ -107,11 +156,14 @@ class RoomViewSet(viewsets.ModelViewSet):
         return queryset
 
 
-class RoomViewViewSet(viewsets.ModelViewSet):
+class RoomViewViewSet(HotelScopedWriteMixin, viewsets.ModelViewSet):
     """ViewSet for Room View types"""
     queryset = RoomView.objects.all()
     serializer_class = RoomViewSerializer
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly]
+    permission_classes = [
+        permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly,
+        HotelScopedObjectPermission,
+    ]
 
     def get_queryset(self):
         queryset = RoomView.objects.all()
@@ -130,11 +182,14 @@ class RoomTypeViewSet(viewsets.ModelViewSet):
 
 # ============== Amenity ViewSets ==============
 
-class AmenityCategoryViewSet(viewsets.ModelViewSet):
+class AmenityCategoryViewSet(HotelScopedWriteMixin, viewsets.ModelViewSet):
     """ViewSet for Amenity Categories"""
     queryset = AmenityCategory.objects.all()
     serializer_class = AmenityCategorySerializer
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly]
+    permission_classes = [
+        permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly,
+        HotelScopedObjectPermission,
+    ]
 
     def get_queryset(self):
         queryset = AmenityCategory.objects.all()
@@ -144,11 +199,14 @@ class AmenityCategoryViewSet(viewsets.ModelViewSet):
         return queryset
 
 
-class AmenityViewSet(viewsets.ModelViewSet):
+class AmenityViewSet(HotelScopedWriteMixin, viewsets.ModelViewSet):
     """ViewSet for Amenities"""
     queryset = Amenity.objects.all()
     serializer_class = AmenitySerializer
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly]
+    permission_classes = [
+        permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly,
+        HotelScopedObjectPermission,
+    ]
 
     def get_queryset(self):
         queryset = Amenity.objects.select_related('category')
@@ -161,11 +219,14 @@ class AmenityViewSet(viewsets.ModelViewSet):
         return queryset
 
 
-class RoomAmenityViewSet(viewsets.ModelViewSet):
+class RoomAmenityViewSet(HotelScopedWriteMixin, viewsets.ModelViewSet):
     """ViewSet for Room-Amenity assignments"""
     queryset = RoomAmenity.objects.all()
     serializer_class = RoomAmenitySerializer
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly]
+    permission_classes = [
+        permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly,
+        HotelScopedObjectPermission,
+    ]
 
     def get_queryset(self):
         queryset = RoomAmenity.objects.select_related('room', 'amenity')
@@ -177,11 +238,15 @@ class RoomAmenityViewSet(viewsets.ModelViewSet):
 
 # ============== Pricing ViewSets ==============
 
-class RoomTypePricingViewSet(viewsets.ModelViewSet):
+class RoomTypePricingViewSet(HotelScopedWriteMixin, viewsets.ModelViewSet):
     """ViewSet for Room Type Pricing"""
     queryset = RoomTypePricing.objects.all()
     serializer_class = RoomTypePricingSerializer
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly]
+    allow_front_desk = False
+    permission_classes = [
+        permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly,
+        ManagerAdminHotelScopedPermission,
+    ]
 
     def get_queryset(self):
         queryset = RoomTypePricing.objects.all()
@@ -191,11 +256,15 @@ class RoomTypePricingViewSet(viewsets.ModelViewSet):
         return queryset
 
 
-class SeasonalPricingViewSet(viewsets.ModelViewSet):
+class SeasonalPricingViewSet(HotelScopedWriteMixin, viewsets.ModelViewSet):
     """ViewSet for Seasonal Pricing"""
     queryset = SeasonalPricing.objects.all()
     serializer_class = SeasonalPricingSerializer
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly]
+    allow_front_desk = False
+    permission_classes = [
+        permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly,
+        ManagerAdminHotelScopedPermission,
+    ]
 
     def get_queryset(self):
         queryset = SeasonalPricing.objects.all()
@@ -207,11 +276,15 @@ class SeasonalPricingViewSet(viewsets.ModelViewSet):
 
 # ============== Policy ViewSets ==============
 
-class HotelPolicyViewSet(viewsets.ModelViewSet):
+class HotelPolicyViewSet(HotelScopedWriteMixin, viewsets.ModelViewSet):
     """ViewSet for Hotel Policies"""
     queryset = HotelPolicy.objects.all()
     serializer_class = HotelPolicySerializer
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly]
+    allow_front_desk = False
+    permission_classes = [
+        permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly,
+        ManagerAdminHotelScopedPermission,
+    ]
 
     def get_queryset(self):
         queryset = HotelPolicy.objects.all()
@@ -226,11 +299,14 @@ class HotelPolicyViewSet(viewsets.ModelViewSet):
 
 # ============== Gallery ViewSets ==============
 
-class GalleryViewSet(viewsets.ModelViewSet):
+class GalleryViewSet(HotelScopedWriteMixin, viewsets.ModelViewSet):
     """ViewSet for Galleries"""
     queryset = Gallery.objects.all()
     serializer_class = GallerySerializer
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly]
+    permission_classes = [
+        permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly,
+        HotelScopedObjectPermission,
+    ]
 
     def get_queryset(self):
         queryset = Gallery.objects.prefetch_related('images', 'rooms')
@@ -301,11 +377,14 @@ class GalleryViewSet(viewsets.ModelViewSet):
         })
 
 
-class GalleryImageViewSet(viewsets.ModelViewSet):
+class GalleryImageViewSet(HotelScopedWriteMixin, viewsets.ModelViewSet):
     """ViewSet for Gallery Images"""
     queryset = GalleryImage.objects.all()
     serializer_class = GalleryImageSerializer
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly]
+    permission_classes = [
+        permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly,
+        HotelScopedObjectPermission,
+    ]
 
     def get_queryset(self):
         queryset = GalleryImage.objects.select_related('gallery')
@@ -378,6 +457,8 @@ class OperationsDashboardView(APIView):
             return Response({'error': 'Hotel ID is required'}, status=status.HTTP_400_BAD_REQUEST)
 
         hotel = get_object_or_404(Hotel, id=hotel_id)
+        if not can_manage_hotel(request.user, hotel):
+            raise PermissionDenied('You do not have access to this hotel.')
         service = BookingService()
 
         today = date.today()
@@ -404,11 +485,15 @@ class OperationsDashboardView(APIView):
 
 # ============== Ancillary Service ViewSets ==============
 
-class AncillaryServiceViewSet(viewsets.ModelViewSet):
+class AncillaryServiceViewSet(HotelScopedWriteMixin, viewsets.ModelViewSet):
     """ViewSet for Ancillary Services (Airport Transfer, Breakfast, Spa, Late Checkout, etc.)"""
     queryset = AncillaryService.objects.all()
     serializer_class = AncillaryServiceSerializer
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly]
+    allow_front_desk = False
+    permission_classes = [
+        permissions.IsAuthenticatedOrReadOnly, IsStaffOrReadOnly,
+        ManagerAdminHotelScopedPermission,
+    ]
 
     def get_queryset(self):
         queryset = AncillaryService.objects.select_related('hotel')
