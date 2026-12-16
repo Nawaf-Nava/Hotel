@@ -508,12 +508,6 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         if not can_manage_hotel(request.user, hotel):
             raise PermissionDenied('You do not have access to this hotel.')
 
-        if Invoice.objects.filter(booking=booking).exists():
-            return Response(
-                {'error': 'Invoice already exists for this booking'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
         guest = booking.user
         guest_name = guest.get_full_name() or guest.username
         guest_address = ' '.join(filter(None, [
@@ -532,6 +526,21 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         nights = max(booking.number_of_nights, 1)
 
         with transaction.atomic():
+            # Serialize invoice generation per booking. The existence check
+            # must happen after acquiring the booking row lock so concurrent
+            # requests cannot create duplicate invoices.
+            booking = Booking.objects.select_for_update().select_related(
+                'user', 'hotel', 'room', 'room__hotel'
+            ).prefetch_related('booking_rooms__room').get(pk=booking.pk)
+            hotel = booking.hotel or (booking.room.hotel if booking.room else None)
+            if not can_manage_hotel(request.user, hotel):
+                raise PermissionDenied('You do not have access to this hotel.')
+            if Invoice.objects.filter(booking=booking).exists():
+                return Response(
+                    {'error': 'Invoice already exists for this booking'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
             invoice = Invoice.objects.create(
                 booking=booking,
                 subtotal=Decimal('0.00'),
@@ -567,41 +576,52 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                         date=br.check_in_date or booking.check_in_date,
                     )
                     subtotal += line_total
-            elif booking.room:
-                gross_booking_total = booking.subtotal_price or booking.total_price
-                room_rate = (gross_booking_total / nights) if nights else gross_booking_total
-                InvoiceItem.objects.create(
-                    invoice=invoice,
-                    item_type='room_charge',
-                    description=(
-                        f"{booking.room.room_type_category} Room "
-                        f"{booking.room.room_number} - {nights} night(s)"
-                    ),
-                    quantity=nights,
-                    unit_price=room_rate,
-                    total_price=gross_booking_total,
-                    date=booking.check_in_date,
-                )
-                subtotal += gross_booking_total
             else:
+                # Legacy single-room bookings may store the gross booking
+                # subtotal (room plus originally selected ancillary services)
+                # without BookingRoom rows. Separate those original services
+                # from the room line before adding service lines below.
                 gross_booking_total = booking.subtotal_price or booking.total_price
+                initial_service_total = sum(
+                    (
+                        charge.total_price
+                        for charge in BookingServiceCharge.objects.filter(
+                            booking=booking, source_type=''
+                        )
+                    ),
+                    Decimal('0.00'),
+                )
+                room_total = max(
+                    Decimal('0.00'),
+                    gross_booking_total - initial_service_total,
+                )
+                room_description = (
+                    f"{booking.room.room_type_category} Room "
+                    f"{booking.room.room_number} - {nights} night(s)"
+                    if booking.room else f"Room charges - {nights} night(s)"
+                )
                 InvoiceItem.objects.create(
                     invoice=invoice,
                     item_type='room_charge',
-                    description=f"Room charges - {nights} night(s)",
+                    description=room_description,
                     quantity=nights,
-                    unit_price=(gross_booking_total / nights) if nights else gross_booking_total,
-                    total_price=gross_booking_total,
+                    unit_price=(room_total / nights) if nights else room_total,
+                    total_price=room_total,
                     date=booking.check_in_date,
                 )
-                subtotal += gross_booking_total
+                subtotal += room_total
 
-            if include_service_charges:
-                item_type_by_source = {
-                    'restaurant_order': 'restaurant',
-                    'service_request': 'extra_service',
-                }
-                for charge in BookingServiceCharge.objects.filter(booking=booking):
+            item_type_by_source = {
+                'restaurant_order': 'restaurant',
+                'service_request': 'extra_service',
+            }
+            service_charges = BookingServiceCharge.objects.filter(booking=booking)
+            if not include_service_charges:
+                # Keep services selected during booking: they are already part
+                # of the booking subtotal and any promotion applied to it.
+                # Only omit later add-on charges when explicitly requested.
+                service_charges = service_charges.filter(source_type='')
+            for charge in service_charges:
                     InvoiceItem.objects.create(
                         invoice=invoice,
                         item_type=item_type_by_source.get(
