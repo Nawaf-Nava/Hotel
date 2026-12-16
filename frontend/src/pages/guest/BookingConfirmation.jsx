@@ -91,7 +91,6 @@ const BookingConfirmation = () => {
     reservationDates,
     getCartHotel,
     clearCart,
-    calculateNights: cartCalculateNights,
     getCartTotal,
     getTotalGuests,
     roomCount,
@@ -322,7 +321,7 @@ const BookingConfirmation = () => {
         setShowReservationModal(false);
         showError(result.error?.message || result.error?.detail || 'Failed to create reservation');
       }
-    } catch (error) {
+    } catch {
       setReservationStep('error');
       await new Promise(resolve => setTimeout(resolve, 1000));
       setShowReservationModal(false);
