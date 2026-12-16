@@ -461,9 +461,22 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         booking = serializer.validated_data.get('booking')
-        if booking and not can_manage_hotel(request.user, booking.hotel):
-            raise PermissionDenied('You do not have access to this hotel.')
-        return super().create(request, *args, **kwargs)
+        if booking is None:
+            raise ValidationError({'booking': 'A booking is required.'})
+
+        with transaction.atomic():
+            booking = Booking.objects.select_for_update().select_related(
+                'hotel', 'room', 'room__hotel'
+            ).get(pk=booking.pk)
+            hotel = booking.hotel or (booking.room.hotel if booking.room else None)
+            if not can_manage_hotel(request.user, hotel):
+                raise PermissionDenied('You do not have access to this hotel.')
+            if Invoice.objects.filter(booking=booking).exists():
+                return Response(
+                    {'error': 'Invoice already exists for this booking'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            return super().create(request, *args, **kwargs)
 
     def update(self, request, *args, **kwargs):
         _require_hotel_manager_or_staff(request, self.get_object().booking)
