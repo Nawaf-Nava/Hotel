@@ -228,54 +228,84 @@ class PaymentViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def refund(self, request, pk=None):
-        """Refund a completed payment (manager/admin only)"""
+        """Record a manager-approved refund against a settled payment."""
         payment = self.get_object()
         _require_hotel_manager_or_staff(request, payment.booking, manager_only=True)
 
-        if payment.status not in ['completed', 'partially_refunded']:
-            return Response(
-                {'error': 'Only completed payments can be refunded'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
         try:
-            refund_amount = Decimal(str(request.data.get('amount', payment.amount)))
+            raw_amount = request.data.get('amount')
+            refund_amount = Decimal(
+                str(payment.amount if raw_amount in (None, '') else raw_amount)
+            )
+            if not refund_amount.is_finite():
+                raise InvalidOperation
+            refund_amount = refund_amount.quantize(Decimal('0.01'))
         except (InvalidOperation, TypeError, ValueError):
             return Response(
                 {'error': 'Invalid refund amount'},
                 status=status.HTTP_400_BAD_REQUEST
             )
-        refund_reason = request.data.get('reason', '')
 
-        remaining = (Decimal(payment.amount) - Decimal(payment.refund_amount or 0)).quantize(
-            Decimal('0.01')
-        )
+        refund_reason = str(request.data.get('reason', '')).strip()
+        if len(refund_reason) > 2000:
+            return Response(
+                {'error': 'Refund reason must not exceed 2000 characters.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
         if refund_amount <= 0:
             return Response(
                 {'error': 'Refund amount must be positive'},
                 status=status.HTTP_400_BAD_REQUEST
             )
-        if refund_amount > remaining:
-            return Response(
-                {'error': 'Refund amount cannot exceed the remaining refundable amount'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
 
         try:
             with transaction.atomic():
-                payment.process_refund(refund_amount, refund_reason, staff_user=request.user)
+                # Lock in the same order used by payment settlement. This
+                # serializes concurrent refunds and prevents a stale balance
+                # check from approving the same refundable amount twice.
+                payment = Payment.objects.select_for_update().select_related(
+                    'booking'
+                ).get(pk=payment.pk)
+                booking = Booking.objects.select_for_update().get(
+                    pk=payment.booking_id
+                )
+                payment.booking = booking
+
+                if payment.status not in ['completed', 'partially_refunded']:
+                    return Response(
+                        {'error': 'Only completed payments can be refunded'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+                remaining = (
+                    Decimal(payment.amount) -
+                    Decimal(payment.refund_amount or 0)
+                ).quantize(Decimal('0.01'))
+                if refund_amount > remaining:
+                    return Response(
+                        {'error': 'Refund amount cannot exceed the remaining refundable amount'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+                payment.process_refund(
+                    refund_amount, refund_reason, staff_user=request.user
+                )
                 payment._update_booking_payment_status()
-                # Keep the booking's active invoice consistent with the
-                # refunded payment so balance_due does not stay stale.
-                invoice = Invoice.objects.filter(
-                    booking=payment.booking
-                ).exclude(status='cancelled').order_by('-created_at').first()
+
+                # Invoice allocation is currently booking-level because the
+                # data model does not associate individual payments with an
+                # invoice. Lock the selected invoice while updating its balance.
+                invoice = Invoice.objects.select_for_update().filter(
+                    booking=booking
+                ).exclude(status='cancelled').order_by(
+                    '-created_at', '-id'
+                ).first()
                 if invoice is not None and invoice.amount_paid > 0:
                     invoice.amount_paid = max(
-                        Decimal('0'),
-                        (Decimal(invoice.amount_paid) - refund_amount).quantize(
-                            Decimal('0.01')
-                        ),
+                        Decimal('0.00'),
+                        (
+                            Decimal(invoice.amount_paid) - refund_amount
+                        ).quantize(Decimal('0.01')),
                     )
                     if invoice.total_amount > 0 and invoice.amount_paid >= invoice.total_amount:
                         invoice.status = 'paid'
@@ -285,21 +315,29 @@ class PaymentViewSet(viewsets.ModelViewSet):
                         invoice.status = 'issued'
                     else:
                         invoice.status = 'draft'
-                    invoice.save(update_fields=['amount_paid', 'status', 'updated_at'])
+                    invoice.save(
+                        update_fields=['amount_paid', 'status', 'updated_at']
+                    )
+
                 log_event(
                     request,
                     action='payment_refund',
                     target=payment,
-                    hotel=payment.booking.hotel,
-                    description=f'Refund of {refund_amount} processed for payment {payment.payment_reference}',
+                    hotel=booking.hotel,
+                    description=(
+                        f'Manual refund of {refund_amount} recorded for '
+                        f'payment {payment.payment_reference}'
+                    ),
                     severity='warning',
                     metadata={
-                        'booking_id': payment.booking_id,
+                        'booking_id': booking.id,
                         'refund_amount': str(refund_amount),
                         'remaining_after': str(
                             Decimal(payment.amount) - Decimal(payment.refund_amount)
                         ),
                         'reason': refund_reason,
+                        'confirmation_type': 'staff_manual',
+                        'gateway_refund': False,
                     },
                 )
         except ValueError as exc:
