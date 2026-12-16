@@ -148,6 +148,7 @@ def create_service_charges_for_booking(
             unit_price=details['unit_price'],
             total_price=details['total_price'],
             added_by=added_by,
+            source_type='booking_selection',
         )
         total += Decimal(str(details['total_price']))
     return total.quantize(TWO_PLACES)
