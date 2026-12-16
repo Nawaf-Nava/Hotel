@@ -318,6 +318,36 @@ class TestPaymentFlows:
             invoice.refresh_from_db()
             assert invoice.amount_paid == Decimal('100.00')
 
+    def test_invoice_generation_preserves_gross_subtotal_and_discount(
+        self, sample_booking, manager_user
+    ):
+        from decimal import Decimal
+        from django.urls import reverse
+        from rest_framework import status
+        from payments.models import Invoice, InvoiceItem
+
+        booking = sample_booking
+        booking.subtotal_price = Decimal('150.00')
+        booking.discount_amount = Decimal('30.00')
+        booking.total_price = Decimal('120.00')
+        booking.save(update_fields=[
+            'subtotal_price', 'discount_amount', 'total_price'
+        ])
+
+        response = self._client(manager_user).post(
+            reverse('invoice-generate'),
+            {'booking_id': booking.id},
+            format='json',
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED, response.data
+        invoice = Invoice.objects.get(booking=booking)
+        assert invoice.subtotal == Decimal('150.00')
+        assert invoice.discount_amount == Decimal('30.00')
+        assert invoice.total_amount == Decimal('120.00')
+        room_item = InvoiceItem.objects.get(invoice=invoice, item_type='room_charge')
+        assert room_item.total_price == Decimal('150.00')
+
     def test_invoice_email_is_actually_sent_and_audited(
         self, sample_booking, manager_user
     ):

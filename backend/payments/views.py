@@ -579,21 +579,22 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                     ),
                     quantity=nights,
                     unit_price=room_rate,
-                    total_price=booking.total_price,
+                    total_price=gross_booking_total,
                     date=booking.check_in_date,
                 )
-                subtotal += booking.total_price
+                subtotal += gross_booking_total
             else:
+                gross_booking_total = booking.subtotal_price or booking.total_price
                 InvoiceItem.objects.create(
                     invoice=invoice,
                     item_type='room_charge',
                     description=f"Room charges - {nights} night(s)",
                     quantity=nights,
-                    unit_price=((booking.subtotal_price or booking.total_price) / nights) if nights else (booking.subtotal_price or booking.total_price),
-                    total_price=(booking.subtotal_price or booking.total_price),
+                    unit_price=(gross_booking_total / nights) if nights else gross_booking_total,
+                    total_price=gross_booking_total,
                     date=booking.check_in_date,
                 )
-                subtotal += booking.total_price
+                subtotal += gross_booking_total
 
             if include_service_charges:
                 item_type_by_source = {
