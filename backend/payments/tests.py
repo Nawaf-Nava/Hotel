@@ -258,6 +258,66 @@ class TestPaymentFlows:
         assert other_invoice.amount_paid == Decimal('0.00')
         assert other_invoice.status == 'draft'
 
+    def test_payment_initiation_requires_invoice_selection_when_multiple_are_open(
+        self, sample_booking
+    ):
+        from decimal import Decimal
+        from django.urls import reverse
+        from rest_framework import status
+        from payments.models import Invoice, Payment
+
+        booking = sample_booking
+        for _ in range(2):
+            Invoice.objects.create(
+                booking=booking, subtotal=Decimal('100.00'),
+                total_amount=Decimal('100.00'),
+                guest_name='Guest', guest_email='guest@example.com',
+                hotel_name='Test Hotel', hotel_address='Addr',
+            )
+
+        response = self._client(booking.user).post(
+            reverse('payment-list'),
+            {'booking': booking.id, 'amount': '50.00'},
+            format='json',
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert Payment.objects.filter(booking=booking).count() == 0
+
+    def test_legacy_refund_with_multiple_paid_invoices_is_rejected(
+        self, sample_booking, manager_user
+    ):
+        from decimal import Decimal
+        from django.urls import reverse
+        from rest_framework import status
+        from payments.models import Invoice, Payment
+
+        booking = sample_booking
+        invoices = []
+        for _ in range(2):
+            invoices.append(Invoice.objects.create(
+                booking=booking, subtotal=Decimal('100.00'),
+                total_amount=Decimal('100.00'), amount_paid=Decimal('100.00'),
+                status='paid', guest_name='Guest',
+                guest_email='guest@example.com', hotel_name='Test Hotel',
+                hotel_address='Addr', issued_date=date.today(),
+            ))
+        payment = Payment.objects.create(
+            booking=booking, amount=Decimal('100.00'), status='completed',
+        )
+
+        response = self._client(manager_user).post(
+            reverse('payment-refund', args=[payment.id]),
+            {'amount': '10.00', 'reason': 'Legacy allocation check'},
+            format='json',
+        )
+        assert response.status_code == status.HTTP_409_CONFLICT
+        payment.refresh_from_db()
+        assert payment.refund_amount == Decimal('0.00')
+        assert payment.invoice_id is None
+        for invoice in invoices:
+            invoice.refresh_from_db()
+            assert invoice.amount_paid == Decimal('100.00')
+
     def test_invoice_email_is_actually_sent_and_audited(
         self, sample_booking, manager_user
     ):

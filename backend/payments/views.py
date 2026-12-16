@@ -374,6 +374,12 @@ class PaymentViewSet(viewsets.ModelViewSet):
                         payment.invoice = invoice
                         payment.save(update_fields=['invoice', 'updated_at'])
 
+                if invoice is not None and invoice.status == 'cancelled':
+                    return Response(
+                        {'error': 'A cancelled invoice cannot receive a refund allocation.'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
                 if invoice is not None and refund_amount > invoice.amount_paid:
                     return Response(
                         {'error': 'Refund exceeds the amount recorded as paid on the linked invoice.'},
@@ -468,7 +474,13 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         return super().partial_update(request, *args, **kwargs)
 
     def destroy(self, request, *args, **kwargs):
-        _require_hotel_manager_or_staff(request, self.get_object().booking, manager_only=True)
+        invoice = self.get_object()
+        _require_hotel_manager_or_staff(request, invoice.booking, manager_only=True)
+        if invoice.payments.exists():
+            return Response(
+                {'error': 'An invoice linked to payment records cannot be deleted. Issue a credit or cancellation adjustment instead.'},
+                status=status.HTTP_409_CONFLICT
+            )
         return super().destroy(request, *args, **kwargs)
 
     @action(detail=False, methods=['post'])
