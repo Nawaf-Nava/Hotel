@@ -1,5 +1,5 @@
 /**
- * Booking Confirmation Page - Review booking details and confirm payment
+ * Booking Confirmation Page - Review booking details and create a reservation
  * Airbnb-style beautiful checkout experience
  */
 
@@ -20,8 +20,6 @@ import {
   Avatar,
   Dialog,
   DialogContent,
-  Radio,
-  RadioGroup,
   IconButton,
   Chip,
 } from '@mui/material';
@@ -40,14 +38,11 @@ import {
   ArrowBack,
   CalendarMonth,
   People,
-  Lock,
   Shield,
-  CreditCard,
-  Add,
   Delete,
   ShoppingBag,
 } from '@mui/icons-material';
-import { roomService, bookingService, orderService, authService, savedCardService } from '../../services';
+import { roomService, bookingService, orderService, authService } from '../../services';
 import { useNotification } from '../../hooks/useNotification';
 import { useAuth } from '../../context/AuthContext';
 import { useRoomCart, ANCILLARY_SERVICES as CART_ANCILLARY_SERVICES } from '../../context/RoomCartContext';
@@ -59,13 +54,6 @@ const SERVICE_ICONS = {
   breakfast: Restaurant,
   spa: Spa,
   late_checkout: Schedule,
-};
-
-// Card type logos
-const CARD_LOGOS = {
-  visa: '/images/cards/visa.svg',
-  mastercard: '/images/cards/mastercard.svg',
-  amex: '/images/cards/amex.svg',
 };
 
 // Room types info
@@ -138,25 +126,9 @@ const BookingConfirmation = () => {
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [expandedRoomServices, setExpandedRoomServices] = useState({});
 
-  // Payment details
-  const [paymentDetails, setPaymentDetails] = useState({
-    cardNumber: '',
-    expiryDate: '',
-    cvv: '',
-    cardholderName: '',
-  });
-  const [paymentErrors, setPaymentErrors] = useState({});
-  const [processingPayment, setProcessingPayment] = useState(false);
-
-  // Saved cards
-  const [savedCards, setSavedCards] = useState([]);
-  const [selectedCardId, setSelectedCardId] = useState('new'); // 'new' or card id
-  const [saveCard, setSaveCard] = useState(false);
-  const [loadingSavedCards, setLoadingSavedCards] = useState(true);
-
-  // Payment modal
-  const [showPaymentModal, setShowPaymentModal] = useState(false);
-  const [paymentStep, setPaymentStep] = useState('processing'); // 'processing', 'success', 'error'
+  // Reservation status modal
+  const [showReservationModal, setShowReservationModal] = useState(false);
+  const [reservationStep, setReservationStep] = useState('processing'); // 'processing', 'success', 'error'
 
   // Personal details
   const [personalDetails, setPersonalDetails] = useState({
@@ -174,29 +146,14 @@ const BookingConfirmation = () => {
     }
 
     // For multi-room, check if cart has rooms (but not if we just completed payment)
-    if (!id && roomCount === 0 && !submitting && paymentStep !== 'success') {
+    if (!id && roomCount === 0 && !submitting && reservationStep !== 'success') {
       showError('No rooms in cart. Please add rooms first.');
       navigate('/guest/rooms');
       return;
     }
 
     fetchData();
-    fetchSavedCards();
   }, [id, isAuthenticated]);
-
-  const fetchSavedCards = async () => {
-    setLoadingSavedCards(true);
-    const result = await savedCardService.getAll();
-    if (result.success) {
-      setSavedCards(result.data || []);
-      // Auto-select default card if exists
-      const defaultCard = result.data?.find(c => c.is_default);
-      if (defaultCard) {
-        setSelectedCardId(defaultCard.id.toString());
-      }
-    }
-    setLoadingSavedCards(false);
-  };
 
   useEffect(() => {
     if (user) {
@@ -263,91 +220,6 @@ const BookingConfirmation = () => {
     setPersonalDetails(prev => ({ ...prev, [field]: e.target.value }));
   };
 
-  // Payment form handlers
-  const formatCardNumber = (value) => {
-    const v = value.replace(/\s+/g, '').replace(/[^0-9]/gi, '');
-    const matches = v.match(/\d{4,16}/g);
-    const match = (matches && matches[0]) || '';
-    const parts = [];
-    for (let i = 0, len = match.length; i < len; i += 4) {
-      parts.push(match.substring(i, i + 4));
-    }
-    return parts.length ? parts.join(' ') : v;
-  };
-
-  const formatExpiryDate = (value) => {
-    const v = value.replace(/\s+/g, '').replace(/[^0-9]/gi, '');
-    if (v.length >= 2) {
-      return v.substring(0, 2) + '/' + v.substring(2, 4);
-    }
-    return v;
-  };
-
-  const handlePaymentChange = (field) => (e) => {
-    let value = e.target.value;
-
-    if (field === 'cardNumber') {
-      value = formatCardNumber(value);
-    } else if (field === 'expiryDate') {
-      value = formatExpiryDate(value.replace('/', ''));
-    } else if (field === 'cvv') {
-      value = value.replace(/[^0-9]/g, '').substring(0, 4);
-    }
-
-    setPaymentDetails(prev => ({ ...prev, [field]: value }));
-    // Clear error when user starts typing
-    if (paymentErrors[field]) {
-      setPaymentErrors(prev => ({ ...prev, [field]: '' }));
-    }
-  };
-
-  const validatePaymentDetails = () => {
-    const errors = {};
-    const cardNum = paymentDetails.cardNumber.replace(/\s/g, '');
-
-    if (!cardNum || cardNum.length < 13 || cardNum.length > 19) {
-      errors.cardNumber = 'Please enter a valid card number';
-    }
-
-    const expiry = paymentDetails.expiryDate;
-    if (!expiry || !/^\d{2}\/\d{2}$/.test(expiry)) {
-      errors.expiryDate = 'Please enter a valid expiry date (MM/YY)';
-    } else {
-      const [month, year] = expiry.split('/');
-      const expMonth = parseInt(month, 10);
-      const expYear = parseInt('20' + year, 10);
-      const now = new Date();
-      const currentMonth = now.getMonth() + 1;
-      const currentYear = now.getFullYear();
-
-      if (expMonth < 1 || expMonth > 12) {
-        errors.expiryDate = 'Invalid month';
-      } else if (expYear < currentYear || (expYear === currentYear && expMonth < currentMonth)) {
-        errors.expiryDate = 'Card has expired';
-      }
-    }
-
-    if (!paymentDetails.cvv || paymentDetails.cvv.length < 3) {
-      errors.cvv = 'Please enter a valid CVV';
-    }
-
-    if (!paymentDetails.cardholderName.trim()) {
-      errors.cardholderName = 'Please enter the cardholder name';
-    }
-
-    setPaymentErrors(errors);
-    return Object.keys(errors).length === 0;
-  };
-
-  const getCardType = (cardNumber) => {
-    const num = cardNumber.replace(/\s/g, '');
-    if (/^4/.test(num)) return 'Visa';
-    if (/^5[1-5]/.test(num)) return 'Mastercard';
-    if (/^3[47]/.test(num)) return 'Amex';
-    if (/^6(?:011|5)/.test(num)) return 'Discover';
-    return '';
-  };
-
   // Calculate pricing
   const typeInfo = room ? (ROOM_TYPE_INFO[room.room_type?.category] || ROOM_TYPE_INFO.standard) : ROOM_TYPE_INFO.standard;
 
@@ -379,56 +251,25 @@ const BookingConfirmation = () => {
       return;
     }
 
-    // Validate CVV is always required (even for saved cards)
-    if (!paymentDetails.cvv || paymentDetails.cvv.length < 3) {
-      setPaymentErrors(prev => ({ ...prev, cvv: 'Please enter your CVV' }));
-      showError('Please enter your CVV to continue');
-      return;
-    }
-
-    // For new cards, validate all fields
-    if (selectedCardId === 'new' && !validatePaymentDetails()) {
-      showError('Please check your payment details');
-      return;
-    }
-
     if (!agreedToTerms) {
       showError('Please agree to the terms and policies');
       return;
     }
-    if (!checkIn || !checkOut) {
+    if (!checkIn || !checkOut || new Date(checkOut) <= new Date(checkIn)) {
       showError('Invalid booking dates');
       return;
     }
 
     setSubmitting(true);
-    setShowPaymentModal(true);
-    setPaymentStep('processing');
-    setProcessingPayment(true);
+    setShowReservationModal(true);
+    setReservationStep('processing');
 
     try {
-      // Simulate payment processing (2-3 seconds)
-      await new Promise(resolve => setTimeout(resolve, 2000 + Math.random() * 1000));
-
-      // Save card if requested (only for new cards)
-      if (selectedCardId === 'new' && saveCard) {
-        const saveResult = await savedCardService.create({
-          card_number: paymentDetails.cardNumber,
-          expiry_date: paymentDetails.expiryDate,
-          cvv: paymentDetails.cvv,
-          cardholder_name: paymentDetails.cardholderName,
-          is_default: savedCards.length === 0, // Make default if first card
-        });
-        if (!saveResult.success) {
-          console.warn('Failed to save card:', saveResult.error);
-        }
-      }
-
-      setProcessingPayment(false);
-
-      if (user && (personalDetails.first_name !== user.first_name ||
-          personalDetails.last_name !== user.last_name ||
-          personalDetails.phone_number !== user.phone_number)) {
+      if (user && (
+        personalDetails.first_name !== user.first_name ||
+        personalDetails.last_name !== user.last_name ||
+        personalDetails.phone_number !== user.phone_number
+      )) {
         await authService.updateProfile({
           first_name: personalDetails.first_name,
           last_name: personalDetails.last_name,
@@ -437,10 +278,7 @@ const BookingConfirmation = () => {
       }
 
       let result;
-
       if (isMultiRoomBooking) {
-        // Multi-room booking - use orderService with rooms array
-        // Each cart item has a quantity, so we expand into individual room entries
         const roomsForAPI = [];
         cartItems.forEach(item => {
           for (let i = 0; i < item.quantity; i++) {
@@ -456,11 +294,9 @@ const BookingConfirmation = () => {
             });
           }
         });
-
         result = await orderService.create({ rooms: roomsForAPI });
       } else {
-        // Single room booking - use bookingService
-        const bookingData = {
+        result = await bookingService.create({
           room: parseInt(id),
           hotel: hotel?.id,
           check_in_date: checkIn,
@@ -470,50 +306,30 @@ const BookingConfirmation = () => {
           room_type: room?.room_type_category || 'standard',
           special_requests: specialRequests,
           ancillary_services: selectedServices,
-        };
-
-        result = await bookingService.create(bookingData);
+        });
       }
 
       if (result.success) {
-        setPaymentStep('success');
-        // Clear cart for multi-room bookings
-        if (isMultiRoomBooking) {
-          clearCart();
-        }
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        setShowPaymentModal(false);
-        showSuccess('Payment successful! Booking confirmed.');
+        setReservationStep('success');
+        if (isMultiRoomBooking) clearCart();
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        setShowReservationModal(false);
+        showSuccess('Reservation created. Payment is pending and no charge has been made.');
         navigate('/guest/my-bookings');
       } else {
-        setPaymentStep('error');
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        setShowPaymentModal(false);
-        showError(result.error?.message || result.error?.detail || 'Failed to create booking');
+        setReservationStep('error');
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        setShowReservationModal(false);
+        showError(result.error?.message || result.error?.detail || 'Failed to create reservation');
       }
     } catch (error) {
-      setPaymentStep('error');
-      await new Promise(resolve => setTimeout(resolve, 1500));
-      setShowPaymentModal(false);
-      showError('An error occurred. Please try again.');
+      setReservationStep('error');
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      setShowReservationModal(false);
+      showError('An error occurred while creating the reservation. Please try again.');
+    } finally {
+      setSubmitting(false);
     }
-
-    setProcessingPayment(false);
-    setSubmitting(false);
-  };
-
-  // Handle saved card selection
-  const handleCardSelection = (cardId) => {
-    setSelectedCardId(cardId);
-    // Clear CVV when switching cards
-    setPaymentDetails(prev => ({ ...prev, cvv: '' }));
-    setPaymentErrors({});
-  };
-
-  // Get selected card info for display
-  const getSelectedCard = () => {
-    if (selectedCardId === 'new') return null;
-    return savedCards.find(c => c.id.toString() === selectedCardId);
   };
 
   const getImages = () => {
@@ -927,226 +743,18 @@ const BookingConfirmation = () => {
               </Box>
             </Box>
 
-            {/* Payment Details */}
+            {/* Payment status */}
             <Box sx={{ mb: { xs: 2, sm: 4 } }}>
-              <Typography sx={{ fontSize: { xs: '16px', sm: '22px' }, fontWeight: 600, color: '#222222', mb: 0.5 }}>
-                Payment details
+              <Typography sx={{ fontSize: { xs: '16px', sm: '22px' }, fontWeight: 600, color: '#222222', mb: 1 }}>
+                Payment status
               </Typography>
-              <Typography sx={{ fontSize: { xs: '12px', sm: '14px' }, color: '#717171', mb: { xs: 1.5, sm: 3 } }}>
-                {savedCards.length > 0 ? 'Select a saved card or add a new one' : 'Enter your card information to complete the booking'}
-              </Typography>
-
-              <Box sx={{ bgcolor: 'white', p: { xs: 2, sm: 3 }, borderRadius: { xs: '10px', sm: '12px' }, border: '1px solid #EBEBEB' }}>
-                {/* Saved Cards List */}
-                {!loadingSavedCards && savedCards.length > 0 && (
-                  <Box sx={{ mb: 2 }}>
-                    <RadioGroup value={selectedCardId} onChange={(e) => handleCardSelection(e.target.value)}>
-                      {savedCards.map((card) => (
-                        <Box
-                          key={card.id}
-                          sx={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 1.5,
-                            p: 1.5,
-                            mb: 1,
-                            borderRadius: '10px',
-                            border: selectedCardId === card.id.toString() ? '2px solid #667eea' : '1px solid #EBEBEB',
-                            bgcolor: selectedCardId === card.id.toString() ? 'rgba(102, 126, 234, 0.05)' : 'transparent',
-                            cursor: 'pointer',
-                            transition: 'all 0.2s',
-                            '&:hover': { borderColor: '#667eea' },
-                          }}
-                          onClick={() => handleCardSelection(card.id.toString())}
-                        >
-                          <Radio value={card.id.toString()} size="small" sx={{ '&.Mui-checked': { color: '#667eea' } }} />
-                          {CARD_LOGOS[card.card_type] && (
-                            <Box
-                              component="img"
-                              src={CARD_LOGOS[card.card_type]}
-                              alt={card.card_type}
-                              sx={{ width: 40, height: 25, objectFit: 'contain' }}
-                            />
-                          )}
-                          <Box sx={{ flex: 1 }}>
-                            <Typography sx={{ fontSize: '14px', fontWeight: 500, color: '#222222' }}>
-                              •••• •••• •••• {card.last_four}
-                            </Typography>
-                            <Typography sx={{ fontSize: '12px', color: '#717171' }}>
-                              {card.cardholder_name} · Expires {card.expiry_display}
-                            </Typography>
-                          </Box>
-                          {card.is_default && (
-                            <Box sx={{ px: 1, py: 0.25, bgcolor: '#667eea', borderRadius: '4px' }}>
-                              <Typography sx={{ fontSize: '10px', color: 'white', fontWeight: 500 }}>Default</Typography>
-                            </Box>
-                          )}
-                        </Box>
-                      ))}
-
-                      {/* Add new card option */}
-                      <Box
-                        sx={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 1.5,
-                          p: 1.5,
-                          borderRadius: '10px',
-                          border: selectedCardId === 'new' ? '2px solid #667eea' : '1px solid #EBEBEB',
-                          bgcolor: selectedCardId === 'new' ? 'rgba(102, 126, 234, 0.05)' : 'transparent',
-                          cursor: 'pointer',
-                          transition: 'all 0.2s',
-                          '&:hover': { borderColor: '#667eea' },
-                        }}
-                        onClick={() => handleCardSelection('new')}
-                      >
-                        <Radio value="new" size="small" sx={{ '&.Mui-checked': { color: '#667eea' } }} />
-                        <Add sx={{ color: '#667eea' }} />
-                        <Typography sx={{ fontSize: '14px', fontWeight: 500, color: '#667eea' }}>
-                          Add a new card
-                        </Typography>
-                      </Box>
-                    </RadioGroup>
-                  </Box>
-                )}
-
-                {/* New Card Form - Show if no saved cards OR "Add new card" selected */}
-                {(savedCards.length === 0 || selectedCardId === 'new') && (
-                  <>
-                    {/* Card Number */}
-                    <Box sx={{ mb: { xs: 1.5, sm: 2 } }}>
-                      <TextField
-                        fullWidth
-                        label="Card number"
-                        value={paymentDetails.cardNumber}
-                        onChange={handlePaymentChange('cardNumber')}
-                        placeholder="1234 5678 9012 3456"
-                        error={!!paymentErrors.cardNumber}
-                        helperText={paymentErrors.cardNumber}
-                        size="small"
-                        InputProps={{
-                          startAdornment: (
-                            <CreditCard sx={{ color: '#717171', mr: 1, fontSize: { xs: 18, sm: 20 } }} />
-                          ),
-                          endAdornment: getCardType(paymentDetails.cardNumber) && (
-                            <Box
-                              component="img"
-                              src={CARD_LOGOS[getCardType(paymentDetails.cardNumber).toLowerCase()]}
-                              alt={getCardType(paymentDetails.cardNumber)}
-                              sx={{ width: 32, height: 20, objectFit: 'contain' }}
-                              onError={(e) => { e.target.style.display = 'none'; }}
-                            />
-                          ),
-                        }}
-                        inputProps={{ maxLength: 19 }}
-                        sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px', fontSize: { xs: '13px', sm: '16px' } } }}
-                      />
-                    </Box>
-
-                    {/* Expiry and CVV */}
-                    <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: { xs: 1.5, sm: 2 }, mb: { xs: 1.5, sm: 2 } }}>
-                      <TextField
-                        fullWidth
-                        label="Expiry date"
-                        value={paymentDetails.expiryDate}
-                        onChange={handlePaymentChange('expiryDate')}
-                        placeholder="MM/YY"
-                        error={!!paymentErrors.expiryDate}
-                        helperText={paymentErrors.expiryDate}
-                        size="small"
-                        inputProps={{ maxLength: 5 }}
-                        sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px', fontSize: { xs: '13px', sm: '16px' } } }}
-                      />
-                      <TextField
-                        fullWidth
-                        label="CVV"
-                        value={paymentDetails.cvv}
-                        onChange={handlePaymentChange('cvv')}
-                        placeholder="123"
-                        type="password"
-                        error={!!paymentErrors.cvv}
-                        helperText={paymentErrors.cvv}
-                        size="small"
-                        inputProps={{ maxLength: 4 }}
-                        sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px', fontSize: { xs: '13px', sm: '16px' } } }}
-                      />
-                    </Box>
-
-                    {/* Cardholder Name */}
-                    <TextField
-                      fullWidth
-                      label="Cardholder name"
-                      value={paymentDetails.cardholderName}
-                      onChange={handlePaymentChange('cardholderName')}
-                      placeholder="Name as shown on card"
-                      error={!!paymentErrors.cardholderName}
-                      helperText={paymentErrors.cardholderName}
-                      size="small"
-                      sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px', fontSize: { xs: '13px', sm: '16px' } } }}
-                    />
-
-                    {/* Save card checkbox */}
-                    <FormControlLabel
-                      control={
-                        <Checkbox
-                          checked={saveCard}
-                          onChange={(e) => setSaveCard(e.target.checked)}
-                          size="small"
-                          sx={{ '&.Mui-checked': { color: '#667eea' } }}
-                        />
-                      }
-                      label={
-                        <Typography sx={{ fontSize: '13px', color: '#222222' }}>
-                          Save this card for future bookings
-                        </Typography>
-                      }
-                      sx={{ mt: 1.5 }}
-                    />
-                  </>
-                )}
-
-                {/* CVV for saved card - Always required */}
-                {selectedCardId !== 'new' && savedCards.length > 0 && (
-                  <Box sx={{ mt: 2 }}>
-                    <Typography sx={{ fontSize: '13px', color: '#717171', mb: 1 }}>
-                      For security, please enter your CVV
-                    </Typography>
-                    <TextField
-                      label="CVV"
-                      value={paymentDetails.cvv}
-                      onChange={handlePaymentChange('cvv')}
-                      placeholder="123"
-                      type="password"
-                      error={!!paymentErrors.cvv}
-                      helperText={paymentErrors.cvv}
-                      size="small"
-                      inputProps={{ maxLength: 4 }}
-                      sx={{ width: 120, '& .MuiOutlinedInput-root': { borderRadius: '10px' } }}
-                    />
-                  </Box>
-                )}
-
-                {/* Security note */}
-                <Box sx={{ mt: { xs: 1.5, sm: 2 }, display: 'flex', alignItems: 'center', gap: 1, p: { xs: 1, sm: 1.5 }, bgcolor: '#F7F7F7', borderRadius: '8px' }}>
-                  <Lock sx={{ fontSize: { xs: 14, sm: 16 }, color: '#008A05' }} />
-                  <Typography sx={{ fontSize: { xs: '10px', sm: '12px' }, color: '#717171' }}>
-                    Your payment information is encrypted and secure
-                  </Typography>
-                </Box>
-
-                {/* Accepted cards with logos */}
-                <Box sx={{ mt: { xs: 1.5, sm: 2 }, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: { xs: 2, sm: 3 } }}>
-                  <Typography sx={{ fontSize: { xs: '10px', sm: '11px' }, color: '#717171' }}>We accept:</Typography>
-                  {Object.entries(CARD_LOGOS).map(([type, src]) => (
-                    <Box
-                      key={type}
-                      component="img"
-                      src={src}
-                      alt={type}
-                      sx={{ width: { xs: 36, sm: 44 }, height: { xs: 24, sm: 28 }, objectFit: 'contain' }}
-                    />
-                  ))}
-                </Box>
+              <Box sx={{ bgcolor: '#FFFAEB', p: { xs: 2, sm: 3 }, borderRadius: { xs: '10px', sm: '12px' }, border: '1px solid #FEDF89' }}>
+                <Typography sx={{ fontSize: { xs: '13px', sm: '15px' }, fontWeight: 600, color: '#93370D', mb: 0.5 }}>
+                  Payment is currently pending
+                </Typography>
+                <Typography sx={{ fontSize: { xs: '12px', sm: '14px' }, color: '#7A2E0E' }}>
+                  Secure online payment has not been connected yet. You can create the reservation now, but no card details will be requested and no payment will be charged.
+                </Typography>
               </Box>
             </Box>
 
@@ -1423,7 +1031,7 @@ const BookingConfirmation = () => {
                 fullWidth
                 onClick={handleConfirmBooking}
                 disabled={submitting || !agreedToTerms || !checkIn || !checkOut || nights <= 0 || !personalDetails.first_name || !personalDetails.last_name}
-                startIcon={!submitting && <Lock sx={{ fontSize: { xs: 16, sm: 18 } }} />}
+                startIcon={!submitting && <HotelIcon sx={{ fontSize: { xs: 16, sm: 18 } }} />}
                 sx={{
                   background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
                   borderRadius: { xs: '10px', sm: '12px' },
@@ -1443,19 +1051,19 @@ const BookingConfirmation = () => {
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                     <CircularProgress size={18} sx={{ color: '#FFFFFF' }} />
                     <Typography sx={{ fontSize: { xs: '13px', sm: '15px' }, fontWeight: 600 }}>
-                      {processingPayment ? 'Processing payment...' : 'Confirming booking...'}
+                      Creating reservation...
                     </Typography>
                   </Box>
                 ) : (
-                  `Confirm and pay £${totalPrice}`
+                  `Create reservation · payment pending (£${totalPrice})`
                 )}
               </Button>
 
               {/* Security Note */}
               <Box sx={{ mt: { xs: 2, sm: 3 }, display: 'flex', alignItems: 'center', gap: 1.5, p: { xs: 1.5, sm: 2 }, bgcolor: '#F7F7F7', borderRadius: '10px' }}>
-                <CreditCard sx={{ fontSize: { xs: 18, sm: 20 }, color: '#717171' }} />
+                <HotelIcon sx={{ fontSize: { xs: 18, sm: 20 }, color: '#717171' }} />
                 <Typography sx={{ fontSize: { xs: '11px', sm: '12px' }, color: '#717171' }}>
-                  Secure payment processing. Your payment info is encrypted.
+                  No payment is charged during reservation creation. Payment remains pending until a secure provider is connected.
                 </Typography>
               </Box>
 
@@ -1473,7 +1081,7 @@ const BookingConfirmation = () => {
 
       {/* Payment Processing Modal */}
       <Dialog
-        open={showPaymentModal}
+        open={showReservationModal}
         PaperProps={{
           sx: {
             borderRadius: '20px',
@@ -1485,7 +1093,7 @@ const BookingConfirmation = () => {
         }}
       >
         <DialogContent sx={{ p: 0, overflow: 'hidden' }}>
-          {paymentStep === 'processing' && (
+          {reservationStep === 'processing' && (
             <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
               <Box
                 sx={{
@@ -1504,23 +1112,21 @@ const BookingConfirmation = () => {
                   },
                 }}
               >
-                <CreditCard sx={{ fontSize: 40, color: 'white' }} />
+                <HotelIcon sx={{ fontSize: 40, color: 'white' }} />
               </Box>
               <Box>
                 <Typography sx={{ fontSize: '20px', fontWeight: 600, color: '#222222', mb: 1 }}>
-                  {processingPayment ? 'Processing Payment...' : 'Confirming Booking...'}
+                  Creating Reservation...
                 </Typography>
                 <Typography sx={{ fontSize: '14px', color: '#717171' }}>
-                  {processingPayment
-                    ? 'Please wait while we securely process your payment'
-                    : 'Almost there! Finalizing your reservation'}
+                  Please wait while we save your reservation. No payment is being charged.
                 </Typography>
               </Box>
               <CircularProgress sx={{ color: '#667eea' }} />
             </Box>
           )}
 
-          {paymentStep === 'success' && (
+          {reservationStep === 'success' && (
             <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
               <Box
                 sx={{
@@ -1542,16 +1148,16 @@ const BookingConfirmation = () => {
               </Box>
               <Box>
                 <Typography sx={{ fontSize: '20px', fontWeight: 600, color: '#222222', mb: 1 }}>
-                  Payment Successful!
+                  Reservation Created
                 </Typography>
                 <Typography sx={{ fontSize: '14px', color: '#717171' }}>
-                  Your booking has been confirmed. Redirecting...
+                  Your reservation is saved with payment pending. Redirecting...
                 </Typography>
               </Box>
             </Box>
           )}
 
-          {paymentStep === 'error' && (
+          {reservationStep === 'error' && (
             <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
               <Box
                 sx={{
@@ -1568,10 +1174,10 @@ const BookingConfirmation = () => {
               </Box>
               <Box>
                 <Typography sx={{ fontSize: '20px', fontWeight: 600, color: '#222222', mb: 1 }}>
-                  Payment Failed
+                  Reservation Failed
                 </Typography>
                 <Typography sx={{ fontSize: '14px', color: '#717171' }}>
-                  Something went wrong. Please try again.
+                  The reservation could not be created. Please try again.
                 </Typography>
               </Box>
             </Box>
