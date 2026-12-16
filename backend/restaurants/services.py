@@ -157,8 +157,8 @@ class RestaurantOrderService:
                 raise ValueError('Quantity must be between 1 and 100.')
 
             try:
-                menu_item = MenuItem.objects.select_for_update().select_related(
-                    'stock_item'
+                menu_item = MenuItem.objects.select_related('stock_item').select_for_update(
+                    of=('self',)
                 ).get(id=menu_item_id, restaurant=restaurant)
             except (MenuItem.DoesNotExist, ValueError, TypeError):
                 raise ValueError('Menu item not found in this restaurant.')
@@ -301,8 +301,8 @@ class RestaurantOrderService:
             if quantity < 1 or quantity > 100:
                 raise ValueError('Quantity must be between 1 and 100.')
             try:
-                menu_item = MenuItem.objects.select_for_update().select_related(
-                    'stock_item'
+                menu_item = MenuItem.objects.select_related('stock_item').select_for_update(
+                    of=('self',)
                 ).get(id=menu_item_id, restaurant=order.restaurant)
             except (MenuItem.DoesNotExist, ValueError, TypeError):
                 raise ValueError('Menu item not found in this restaurant.')
