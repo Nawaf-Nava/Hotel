@@ -667,6 +667,7 @@ class BookingSerializer(serializers.ModelSerializer):
                         days=details['days'],
                         unit_price=details['unit_price'],
                         total_price=details['total_price'],
+                        source_type='booking_selection',
                     )
 
         return booking
