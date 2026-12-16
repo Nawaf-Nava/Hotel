@@ -95,6 +95,26 @@ class TestPaymentFlows:
         booking.refresh_from_db()
         assert booking.payment_status == 'pending'
 
+    def test_payment_endpoint_rejects_raw_card_data(self, sample_booking):
+        from django.urls import reverse
+        from rest_framework import status
+
+        response = self._client(sample_booking.user).post(
+            reverse('payment-list'),
+            {
+                'booking': sample_booking.id,
+                'amount': '25.00',
+                'card_number': '4111111111111111',
+                'expiry_month': '12',
+                'expiry_year': '30',
+                'cvv': '123',
+            },
+            format='json',
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert Payment.objects.filter(booking=sample_booking).count() == 0
+
     def test_refund_rejects_non_finite_amounts_and_oversized_reason(
         self, sample_booking, manager_user
     ):
@@ -264,7 +284,7 @@ class TestPaymentFlows:
         assert invoice.invoice_number in mail.outbox[0].subject
         assert AuditLog.objects.filter(action_type='invoice_email_sent').exists()
 
-    def test_saved_cards_never_store_pan_or_cvv_and_default_is_unique(
+    def test_saved_card_creation_is_disabled_without_provider_and_cards_are_user_scoped(
         self, create_user
     ):
         from django.urls import reverse
@@ -280,46 +300,47 @@ class TestPaymentFlows:
             role='guest', email_verified=True,
         )
         client = self._client(owner)
-        payload = {
-            'card_number': '4111111111111111',
-            'expiry_date': '12/30',
-            'cvv': '123',
-            'cardholder_name': 'Card Owner',
-            'card_nickname': 'Personal',
-            'is_default': True,
-        }
-        created = client.post(
-            reverse('saved-card-list'), payload, format='json'
+        response = client.post(
+            reverse('saved-card-list'),
+            {
+                'card_number': '4111111111111111',
+                'expiry_date': '12/30',
+                'cvv': '123',
+                'cardholder_name': 'Card Owner',
+                'card_nickname': 'Personal',
+                'is_default': True,
+            },
+            format='json',
         )
-        assert created.status_code == status.HTTP_201_CREATED, created.data
-        assert 'card_number' not in created.data
-        assert 'cvv' not in created.data
-        card = SavedCard.objects.get(id=created.data['id'])
-        assert card.last_four == '1111'
-        assert card.card_type == 'visa'
-        field_names = {f.name for f in SavedCard._meta.get_fields()}
-        assert 'card_number' not in field_names
-        assert 'cvv' not in field_names
+        assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        assert SavedCard.objects.filter(user=owner).count() == 0
 
-        second_payload = dict(payload, card_nickname='Work', is_default=False)
-        second = client.post(
-            reverse('saved-card-list'), second_payload, format='json'
+        # Existing records remain manageable, but are not used for checkout.
+        card = SavedCard.objects.create(
+            user=owner, last_four='1111', card_type='visa',
+            cardholder_name='Card Owner', expiry_month='12',
+            expiry_year='30', card_nickname='Personal', is_default=True,
         )
-        assert second.status_code == status.HTTP_201_CREATED, second.data
-        second_id = second.data['id']
-
+        second = SavedCard.objects.create(
+            user=owner, last_four='2222', card_type='mastercard',
+            cardholder_name='Card Owner', expiry_month='11',
+            expiry_year='30', card_nickname='Work', is_default=False,
+        )
         set_default = client.post(
-            reverse('saved-card-set-default', args=[second_id]),
+            reverse('saved-card-set-default', args=[second.id]),
             {}, format='json',
         )
         assert set_default.status_code == status.HTTP_200_OK
         assert SavedCard.objects.filter(user=owner, is_default=True).count() == 1
         card.refresh_from_db()
         assert card.is_default is False
-        second_card = SavedCard.objects.get(id=second_id)
-        assert second_card.is_default is True
+        second.refresh_from_db()
+        assert second.is_default is True
 
-        # Cross-user card access must be hidden and denied.
+        field_names = {field.name for field in SavedCard._meta.get_fields()}
+        assert 'card_number' not in field_names
+        assert 'cvv' not in field_names
+
         other_client = self._client(other)
         assert other_client.get(
             reverse('saved-card-detail', args=[card.id])

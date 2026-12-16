@@ -18,8 +18,7 @@ from .models import Payment, Invoice, InvoiceItem, BookingServiceCharge, Cancell
 from .serializers import (
     PaymentSerializer, InvoiceSerializer, InvoiceItemSerializer,
     BookingServiceChargeSerializer, CancellationFeeSerializer,
-    CreateInvoiceSerializer, SavedCardSerializer, SavedCardCreateSerializer,
-    SavedCardUpdateSerializer
+    CreateInvoiceSerializer, SavedCardSerializer, SavedCardUpdateSerializer
 )
 from bookings.models import Booking
 from hotels.models import AncillaryService
@@ -82,6 +81,16 @@ class PaymentViewSet(viewsets.ModelViewSet):
         return queryset.order_by('-created_at')
 
     def create(self, request, *args, **kwargs):
+        forbidden_fields = {
+            'card_number', 'pan', 'cvv', 'cvc', 'expiry_date',
+            'expiry_month', 'expiry_year', 'cardholder_name', 'saved_card_id',
+        }
+        supplied_fields = forbidden_fields.intersection(request.data.keys())
+        if supplied_fields:
+            raise ValidationError({
+                'payment': 'Raw card data is not accepted. Use a configured hosted payment provider.'
+            })
+
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         booking = serializer.validated_data['booking']
@@ -708,27 +717,20 @@ class SavedCardViewSet(viewsets.ModelViewSet):
 
     def get_serializer_class(self):
         """Return appropriate serializer based on action"""
-        if self.action == 'create':
-            return SavedCardCreateSerializer
-        elif self.action in ['update', 'partial_update']:
+        if self.action in ['update', 'partial_update']:
             return SavedCardUpdateSerializer
         return SavedCardSerializer
 
     def create(self, request, *args, **kwargs):
-        """Create a saved card and return only the safe display fields."""
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        card = serializer.save()
-        log_event(
-            request,
-            action='saved_card_created',
-            target=card,
-            hotel=None,
-            description=f'Guest saved a {card.card_type} card ending {card.last_four}',
-        )
+        """Do not accept card details until a real payment provider is configured."""
         return Response(
-            SavedCardSerializer(card).data,
-            status=status.HTTP_201_CREATED,
+            {
+                'detail': (
+                    'Saving payment cards is unavailable until a hosted payment '
+                    'provider is configured.'
+                )
+            },
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
 
     def perform_destroy(self, instance):

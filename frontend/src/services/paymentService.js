@@ -5,24 +5,12 @@ export const paymentService = {
    * Create a payment intent for a booking.
    * The backend keeps it pending until a trusted processor confirms settlement.
    */
-  create: async (paymentData) => {
-    try {
-      const response = await bookingsApi.post('/payments/payments/', {
-        booking: paymentData.booking_id,
-        amount: paymentData.amount,
-        description: paymentData.payment_type === 'additional'
-          ? 'Additional payment for booking modification'
-          : 'Booking payment',
-      });
-
-      return { success: true, data: response.data };
-    } catch (error) {
-      return {
-        success: false,
-        error: error.response?.data || { message: 'Payment request could not be created' },
-      };
-    }
-  },
+  create: async () => ({
+    success: false,
+    error: {
+      message: 'Online payments are unavailable until a payment provider is configured.',
+    },
+  }),
 
   /**
    * Get payment history for a booking.

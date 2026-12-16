@@ -43,7 +43,7 @@ import {
   AccessTime,
 } from '@mui/icons-material';
 import Hero from '../../components/landing/Hero';
-import { bookingService, savedCardService, paymentService } from '../../services';
+import { bookingService } from '../../services';
 import { useNotification } from '../../hooks/useNotification';
 import { useAuth } from '../../context/AuthContext';
 
@@ -128,14 +128,6 @@ const BookingDetails = () => {
   const [priceDifference, setPriceDifference] = useState(0);
   const [newTotalPrice, setNewTotalPrice] = useState(0);
   const [saving, setSaving] = useState(false);
-  const [paymentData, setPaymentData] = useState({
-    cardNumber: '',
-    expiryDate: '',
-    cvv: '',
-    cardholderName: '',
-  });
-  const [savedCards, setSavedCards] = useState([]);
-  const [selectedCardId, setSelectedCardId] = useState('');
 
   useEffect(() => {
     fetchBooking();
@@ -485,7 +477,7 @@ const BookingDetails = () => {
   };
 
   // Edit booking functions
-  const openEditDialog = async () => {
+  const openEditDialog = () => {
     if (!booking) return;
 
     setEditData({
@@ -497,25 +489,7 @@ const BookingDetails = () => {
     setEditStep('form');
     setPriceDifference(0);
     setNewTotalPrice(parseFloat(booking.total_price) || 0);
-    // Reset payment data for security
-    setPaymentData({
-      cardNumber: '',
-      expiryDate: '',
-      cvv: '',
-      cardholderName: '',
-    });
-    setSelectedCardId('');
     setEditDialog(true);
-
-    // Fetch saved cards
-    const result = await savedCardService.getAll();
-    if (result.success) {
-      setSavedCards(result.data || []);
-      const defaultCard = result.data?.find(c => c.is_default);
-      if (defaultCard) {
-        setSelectedCardId(defaultCard.id.toString());
-      }
-    }
   };
 
   const calculateNewPrice = () => {
@@ -561,119 +535,32 @@ const BookingDetails = () => {
       return;
     }
 
-    calculateNewPrice();
+    const { newTotal, difference } = calculateNewPrice();
 
-    if (priceDifference > 0) {
+    if (difference > 0) {
       setEditStep('payment');
     } else {
-      // No additional payment needed, submit directly
-      handleSaveChanges();
+      handleSaveChanges(difference, newTotal);
     }
   };
 
-  const formatCardNumber = (value) => {
-    const v = value.replace(/\s+/g, '').replace(/[^0-9]/gi, '');
-    const matches = v.match(/\d{4,16}/g);
-    const match = (matches && matches[0]) || '';
-    const parts = [];
-    for (let i = 0, len = match.length; i < len; i += 4) {
-      parts.push(match.substring(i, i + 4));
-    }
-    return parts.length ? parts.join(' ') : v;
-  };
-
-  const formatExpiryDate = (value) => {
-    const v = value.replace(/\s+/g, '').replace(/[^0-9]/gi, '');
-    if (v.length >= 2) {
-      return v.substring(0, 2) + '/' + v.substring(2, 4);
-    }
-    return v;
-  };
-
-  const handlePaymentDataChange = (field) => (e) => {
-    let value = e.target.value;
-    if (field === 'cardNumber') {
-      value = formatCardNumber(value);
-    } else if (field === 'expiryDate') {
-      value = formatExpiryDate(value.replace('/', ''));
-    } else if (field === 'cvv') {
-      value = value.replace(/[^0-9]/g, '').substring(0, 4);
-    }
-    setPaymentData(prev => ({ ...prev, [field]: value }));
-  };
-
-  const handleSaveChanges = async (withPayment = false) => {
-    // Validate CVV for saved card
-    if (withPayment && selectedCardId && (!paymentData.cvv || paymentData.cvv.length < 3)) {
-      showError('Please enter your CVV');
+  const handleSaveChanges = async (calculatedDifference = priceDifference, calculatedTotal = newTotalPrice) => {
+    // A higher booking total must never be accepted without a completed provider payment.
+    if (calculatedDifference > 0) {
+      setEditStep('payment');
       return;
-    }
-
-    // Validate new card details
-    if (withPayment && !selectedCardId) {
-      if (!paymentData.cardNumber || paymentData.cardNumber.replace(/\s/g, '').length < 13) {
-        showError('Please enter a valid card number');
-        return;
-      }
-      if (!paymentData.expiryDate || !/^\d{2}\/\d{2}$/.test(paymentData.expiryDate)) {
-        showError('Please enter a valid expiry date (MM/YY)');
-        return;
-      }
-      if (!paymentData.cvv || paymentData.cvv.length < 3) {
-        showError('Please enter a valid CVV');
-        return;
-      }
-      if (!paymentData.cardholderName.trim()) {
-        showError('Please enter the cardholder name');
-        return;
-      }
     }
 
     setSaving(true);
     setEditStep('processing');
 
     try {
-      // If payment is required, process it first
-      if (withPayment && priceDifference > 0) {
-        let paymentPayload;
-
-        if (selectedCardId) {
-          paymentPayload = {
-            booking_id: booking.id,
-            amount: priceDifference,
-            saved_card_id: parseInt(selectedCardId),
-            cvv: paymentData.cvv,
-            payment_type: 'additional',
-          };
-        } else {
-          paymentPayload = {
-            booking_id: booking.id,
-            amount: priceDifference,
-            card_number: paymentData.cardNumber,
-            expiry_month: paymentData.expiryDate.split('/')[0],
-            expiry_year: paymentData.expiryDate.split('/')[1],
-            cvv: paymentData.cvv,
-            cardholder_name: paymentData.cardholderName,
-            payment_type: 'additional',
-          };
-        }
-
-        const paymentResult = await paymentService.create(paymentPayload);
-        if (!paymentResult.success) {
-          showError(paymentResult.error?.message || 'Payment failed');
-          setEditStep('payment');
-          setSaving(false);
-          return;
-        }
-      }
-
-      // Update booking
       const updatePayload = {
         check_in_date: editData.check_in_date,
         check_out_date: editData.check_out_date,
         guests_count: editData.guests_count,
         special_requests: editData.special_requests,
-        total_price: newTotalPrice,
+        total_price: calculatedTotal,
       };
 
       const result = await bookingService.update(booking.id, updatePayload);
@@ -683,7 +570,7 @@ const BookingDetails = () => {
         setEditDialog(false);
         fetchBooking();
       } else {
-        showError(result.error?.message || 'Failed to update booking');
+        showError(result.error?.message || result.error?.detail || 'Failed to update booking');
         setEditStep('form');
       }
     } catch (error) {
@@ -1355,161 +1242,16 @@ const BookingDetails = () => {
             )}
 
             {editStep === 'payment' && (
-              <>
-                <Alert severity="warning" sx={{ mb: 3, borderRadius: '10px' }}>
-                  <Typography sx={{ fontSize: '14px', fontWeight: 600 }}>
-                    Additional payment of £{priceDifference.toFixed(2)} required
-                  </Typography>
-                  <Typography sx={{ fontSize: '13px' }}>
-                    Your booking dates have been extended. Please provide payment to confirm the changes.
-                  </Typography>
-                </Alert>
-
-                {/* Saved Cards */}
-                {savedCards.length > 0 && (
-                  <Box sx={{ mb: 3 }}>
-                    <Typography sx={{ fontSize: '14px', fontWeight: 600, color: '#222222', mb: 1.5 }}>
-                      Saved Cards
-                    </Typography>
-                    {savedCards.map((card) => (
-                      <Box
-                        key={card.id}
-                        onClick={() => setSelectedCardId(card.id.toString())}
-                        sx={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 2,
-                          p: 1.5,
-                          mb: 1,
-                          borderRadius: '10px',
-                          border: selectedCardId === card.id.toString() ? '2px solid #667eea' : '1px solid #EBEBEB',
-                          bgcolor: selectedCardId === card.id.toString() ? '#EEF2FF' : 'transparent',
-                          cursor: 'pointer',
-                          transition: 'all 0.2s',
-                          '&:hover': { borderColor: '#667eea' },
-                        }}
-                      >
-                        <Box
-                          sx={{
-                            width: 20,
-                            height: 20,
-                            borderRadius: '50%',
-                            border: selectedCardId === card.id.toString() ? '6px solid #667eea' : '2px solid #EBEBEB',
-                          }}
-                        />
-                        <Box>
-                          <Typography sx={{ fontSize: '14px', fontWeight: 600, color: '#222222' }}>
-                            •••• {card.last_four}
-                          </Typography>
-                          <Typography sx={{ fontSize: '12px', color: '#717171' }}>
-                            {card.cardholder_name} · Expires {card.expiry_display}
-                          </Typography>
-                        </Box>
-                      </Box>
-                    ))}
-
-                    {/* CVV for saved card */}
-                    {selectedCardId && selectedCardId !== '' && (
-                      <Box sx={{ mt: 2, pl: 4 }}>
-                        <TextField
-                          label="CVV *"
-                          value={paymentData.cvv}
-                          onChange={handlePaymentDataChange('cvv')}
-                          placeholder="123"
-                          type="password"
-                          size="small"
-                          required
-                          error={paymentData.cvv !== '' && paymentData.cvv.length < 3}
-                          inputProps={{ maxLength: 4, minLength: 3 }}
-                          sx={{ width: 120, '& .MuiOutlinedInput-root': { borderRadius: '10px' } }}
-                          helperText={paymentData.cvv !== '' && paymentData.cvv.length < 3 ? 'CVV must be 3-4 digits' : 'Required for security'}
-                        />
-                      </Box>
-                    )}
-
-                    <Box
-                      onClick={() => setSelectedCardId('')}
-                      sx={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 2,
-                        p: 1.5,
-                        mt: 1,
-                        borderRadius: '10px',
-                        border: selectedCardId === '' ? '2px solid #667eea' : '1px solid #EBEBEB',
-                        bgcolor: selectedCardId === '' ? '#EEF2FF' : 'transparent',
-                        cursor: 'pointer',
-                        transition: 'all 0.2s',
-                        '&:hover': { borderColor: '#667eea' },
-                      }}
-                    >
-                      <Box
-                        sx={{
-                          width: 20,
-                          height: 20,
-                          borderRadius: '50%',
-                          border: selectedCardId === '' ? '6px solid #667eea' : '2px solid #EBEBEB',
-                        }}
-                      />
-                      <Typography sx={{ fontSize: '14px', color: '#222222' }}>
-                        Use a different card
-                      </Typography>
-                    </Box>
-                  </Box>
-                )}
-
-                {/* New Card Form */}
-                {(savedCards.length === 0 || selectedCardId === '') && (
-                  <Box>
-                    <Typography sx={{ fontSize: '14px', fontWeight: 600, color: '#222222', mb: 1.5 }}>
-                      Card Details
-                    </Typography>
-                    <TextField
-                      fullWidth
-                      label="Card Number"
-                      value={paymentData.cardNumber}
-                      onChange={handlePaymentDataChange('cardNumber')}
-                      placeholder="1234 5678 9012 3456"
-                      size="small"
-                      inputProps={{ maxLength: 19 }}
-                      sx={{ mb: 2, '& .MuiOutlinedInput-root': { borderRadius: '10px' } }}
-                    />
-                    <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2, mb: 2 }}>
-                      <TextField
-                        fullWidth
-                        label="Expiry Date"
-                        value={paymentData.expiryDate}
-                        onChange={handlePaymentDataChange('expiryDate')}
-                        placeholder="MM/YY"
-                        size="small"
-                        inputProps={{ maxLength: 5 }}
-                        sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px' } }}
-                      />
-                      <TextField
-                        fullWidth
-                        label="CVV"
-                        value={paymentData.cvv}
-                        onChange={handlePaymentDataChange('cvv')}
-                        placeholder="123"
-                        type="password"
-                        size="small"
-                        inputProps={{ maxLength: 4 }}
-                        sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px' } }}
-                      />
-                    </Box>
-                    <TextField
-                      fullWidth
-                      label="Cardholder Name"
-                      value={paymentData.cardholderName}
-                      onChange={handlePaymentDataChange('cardholderName')}
-                      placeholder="Name as shown on card"
-                      size="small"
-                      sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px' } }}
-                    />
-                  </Box>
-                )}
-              </>
-            )}
+              <Alert severity="warning" sx={{ m: 2, borderRadius: '10px' }}>
+                <Typography sx={{ fontSize: '14px', fontWeight: 600, mb: 1 }}>
+                  Online card payments are not available yet.
+                </Typography>
+                <Typography sx={{ fontSize: '13px' }}>
+                  An additional amount of £{priceDifference.toFixed(2)} is required.
+                  Contact the hotel to arrange payment. Your booking changes have not been submitted.
+                </Typography>
+              </Alert>
+            )}}
           </DialogContent>
 
           {!saving && (
@@ -1545,50 +1287,26 @@ const BookingDetails = () => {
                       },
                     }}
                   >
-                    {priceDifference > 0 ? 'Continue to Payment' : 'Save Changes'}
+                    {priceDifference > 0 ? 'Review Additional Charge' : 'Save Changes'}
                   </Button>
                 </>
               )}
 
               {editStep === 'payment' && (
-                <>
-                  <Button
-                    onClick={() => setEditStep('form')}
-                    sx={{
-                      borderRadius: '10px',
-                      textTransform: 'none',
-                      px: 3,
-                      py: 1,
-                      color: '#222222',
-                      border: '1px solid #222222',
-                      '&:hover': { bgcolor: '#F7F7F7' },
-                    }}
-                  >
-                    Back
-                  </Button>
-                  <Button
-                    variant="contained"
-                    onClick={() => handleSaveChanges(true)}
-                    disabled={selectedCardId && paymentData.cvv.length < 3}
-                    sx={{
-                      borderRadius: '10px',
-                      textTransform: 'none',
-                      px: 3,
-                      py: 1,
-                      fontWeight: 600,
-                      background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-                      '&:hover': {
-                        background: 'linear-gradient(135deg, #5a6fd6 0%, #6a4190 100%)',
-                      },
-                      '&:disabled': {
-                        background: '#ccc',
-                        color: '#666',
-                      },
-                    }}
-                  >
-                    Pay £{priceDifference.toFixed(2)} & Confirm
-                  </Button>
-                </>
+                <Button
+                  onClick={() => setEditStep('form')}
+                  sx={{
+                    borderRadius: '10px',
+                    textTransform: 'none',
+                    px: 3,
+                    py: 1,
+                    color: '#222222',
+                    border: '1px solid #222222',
+                    '&:hover': { bgcolor: '#F7F7F7' },
+                  }}
+                >
+                  Back
+                </Button>
               )}
             </DialogActions>
           )}

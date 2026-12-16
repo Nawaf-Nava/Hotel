@@ -57,17 +57,12 @@ const savedCardService = {
    * Save a new card
    * @param {Object} cardData - { card_number, expiry_date, cvv, cardholder_name, card_nickname?, is_default? }
    */
-  create: async (cardData) => {
-    try {
-      const response = await bookingsApi.post('/payments/saved-cards/', cardData);
-      return { success: true, data: response.data };
-    } catch (error) {
-      return {
-        success: false,
-        error: error.response?.data || { message: 'Failed to save card' },
-      };
-    }
-  },
+  create: async () => ({
+    success: false,
+    error: {
+      message: 'Saving cards is unavailable until a hosted payment provider is configured.',
+    },
+  }),
 
   /**
    * Update a saved card
