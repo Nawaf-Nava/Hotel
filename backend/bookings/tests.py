@@ -506,3 +506,14 @@ class TestPromotionApplication:
                 code='ONCE', hotel=sample_hotel, user=guest_user,
                 booking=second_booking, subtotal=Decimal('100.00'),
             )
+
+
+@pytest.mark.django_db
+def test_booking_serializer_does_not_accept_client_pricing_or_promotion_fields():
+    from bookings.serializers import BookingSerializer
+
+    serializer = BookingSerializer()
+    assert serializer.fields['total_price'].read_only
+    assert serializer.fields['subtotal_price'].read_only
+    assert serializer.fields['discount_amount'].read_only
+    assert serializer.fields['promo_code'].read_only

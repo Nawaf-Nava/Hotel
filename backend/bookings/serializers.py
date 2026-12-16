@@ -288,7 +288,7 @@ class BookingDetailSerializer(serializers.ModelSerializer):
             'check_in_date', 'check_out_date', 'number_of_nights',
             'guests_count', 'actual_guests_checked_in', 'number_of_rooms',
             'status', 'payment_status',
-            'total_price', 'additional_charges', 'promo_code',
+            'total_price', 'subtotal_price', 'discount_amount', 'additional_charges', 'promo_code',
             'special_requests',
             'cancelled_at', 'cancellation_reason',
             'checked_in_at', 'checked_in_by', 'checked_in_by_name', 'check_in_notes',
@@ -370,7 +370,8 @@ class BookingSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = [
             'booking_reference', 'order', 'status', 'payment_status',
-            'total_price', 'additional_charges', 'room_number',
+            'total_price', 'subtotal_price', 'discount_amount', 'promo_code',
+            'additional_charges', 'room_number',
             'cancelled_at', 'cancellation_reason',
             'checked_in_at', 'checked_in_by', 'check_in_notes',
             'checked_out_at', 'checked_out_by', 'check_out_notes',
