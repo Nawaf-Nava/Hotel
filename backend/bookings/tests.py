@@ -34,6 +34,7 @@ class TestBookingModel:
         assert booking.user == guest_user
         assert booking.room == sample_room
         assert booking.status == 'confirmed'
+        assert booking.payment_status == 'pending'
         assert booking.booking_reference.startswith('BK-')
 
     def test_booking_reference_generation(self, sample_booking):

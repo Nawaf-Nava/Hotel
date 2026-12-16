@@ -108,7 +108,7 @@ class Booking(models.Model):
 
     # Status and payment
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='confirmed')
-    payment_status = models.CharField(max_length=20, choices=PAYMENT_STATUS_CHOICES, default='paid')
+    payment_status = models.CharField(max_length=20, choices=PAYMENT_STATUS_CHOICES, default='pending')
 
     # Pricing
     total_price = models.DecimalField(max_digits=10, decimal_places=2)

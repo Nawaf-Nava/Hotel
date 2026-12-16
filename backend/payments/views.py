@@ -90,45 +90,62 @@ class PaymentViewSet(viewsets.ModelViewSet):
         is_owner = booking.user_id == user.id
         is_hotel_staff = is_staff_role(user) and can_manage_hotel(user, booking.hotel)
         if not (is_owner or is_hotel_staff):
-            raise PermissionDenied('You can only make payments for your own bookings.')
+            raise PermissionDenied('You can only initiate payments for your own bookings.')
 
         amount = serializer.validated_data['amount']
         if amount <= 0:
             raise ValidationError({'amount': 'Payment amount must be positive.'})
 
-        total_paid = sum(
-            (p.amount - p.refund_amount)
-            for p in booking.payments.filter(status__in=['completed', 'partially_refunded'])
-        )
-        outstanding = (booking.total_price or Decimal('0')) - total_paid
-        if outstanding < 0:
-            outstanding = Decimal('0')
-        if amount > outstanding + Decimal('0.01'):
-            raise ValidationError(
-                {'amount': 'Payment amount cannot exceed the outstanding balance.'}
-            )
-
+        # Serialize payment initiation per booking to prevent concurrent
+        # requests from reserving more than the outstanding balance.
         with transaction.atomic():
-            payment = serializer.save(
-                processed_by=user,
-                status='completed',
-                processed_at=timezone.now(),
-                transaction_id=f"TXN-{uuid.uuid4().hex[:12].upper()}",
+            booking = Booking.objects.select_for_update().get(pk=booking.pk)
+            total_paid = sum(
+                (p.amount - p.refund_amount)
+                for p in booking.payments.filter(
+                    status__in=['completed', 'partially_refunded']
+                )
             )
-            payment._update_booking_payment_status()
+            outstanding = max(
+                Decimal('0.00'),
+                (booking.total_price or Decimal('0.00')) - total_paid,
+            )
+            if amount > outstanding:
+                raise ValidationError(
+                    {'amount': 'Payment amount cannot exceed the outstanding balance.'}
+                )
+
+            # Creating a payment only initiates a payment attempt. It must not
+            # mark money as received; a verified gateway result or an
+            # authorized staff confirmation is required for settlement.
+            payment = serializer.save(
+                booking=booking,
+                status='pending',
+                processed_by=None,
+                processed_at=None,
+                transaction_id='',
+            )
             log_event(
                 request,
-                action='payment_create',
+                action='payment_initiated',
                 target=payment,
                 hotel=booking.hotel,
-                description=f'Payment {payment.payment_reference} of {payment.amount} recorded for booking {booking.booking_reference}',
-                metadata={'booking_id': booking.id, 'amount_paid': str(amount)},
+                description=(
+                    f'Payment {payment.payment_reference} of {payment.amount} '
+                    f'initiated for booking {booking.booking_reference}'
+                ),
+                metadata={
+                    'booking_id': booking.id,
+                    'amount': str(amount),
+                    'payment_status': 'pending',
+                },
             )
 
+        response_data = PaymentSerializer(payment).data
         return Response(
-            PaymentSerializer(payment).data,
+            response_data,
             status=status.HTTP_201_CREATED,
-            headers=self.get_success_headers(serializer.data),
+            headers=self.get_success_headers(response_data),
         )
 
     def update(self, request, *args, **kwargs):
@@ -148,36 +165,62 @@ class PaymentViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def process(self, request, pk=None):
-        """Process a pending payment"""
+        """Confirm settlement of a pending payment by authorized hotel staff."""
         payment = self.get_object()
         _require_hotel_manager_or_staff(request, payment.booking)
 
-        if payment.status != 'pending':
-            return Response(
-                {'error': 'Only pending payments can be processed'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
         with transaction.atomic():
-            payment.transaction_id = (
-                payment.transaction_id or f"TXN-{uuid.uuid4().hex[:12].upper()}"
+            # Lock both records so duplicate or concurrent confirmations
+            # cannot settle the same payment twice or overpay a booking.
+            payment = Payment.objects.select_for_update().get(pk=payment.pk)
+            booking = Booking.objects.select_for_update().get(pk=payment.booking_id)
+            payment.booking = booking
+
+            if payment.status != 'pending':
+                return Response(
+                    {'error': 'Only pending payments can be processed'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            total_paid = sum(
+                (p.amount - p.refund_amount)
+                for p in booking.payments.filter(
+                    status__in=['completed', 'partially_refunded']
+                )
             )
+            outstanding = max(
+                Decimal('0.00'),
+                (booking.total_price or Decimal('0.00')) - total_paid,
+            )
+            if payment.amount > outstanding:
+                return Response(
+                    {'error': 'Payment exceeds the remaining booking balance.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # This endpoint is a staff confirmation workflow, not an online
+            # gateway integration. A gateway transaction ID must come from
+            # the actual provider callback, never a fabricated local value.
             payment.process_payment(staff_user=request.user)
 
             invoice = Invoice.objects.filter(
-                booking=payment.booking
-            ).exclude(status='cancelled').order_by('-created_at').first()
+                booking=booking
+            ).exclude(status='cancelled').order_by('-created_at', '-id').first()
             if invoice is not None:
                 invoice.mark_paid(payment.amount)
             log_event(
                 request,
                 action='payment_process',
                 target=payment,
-                hotel=payment.booking.hotel,
-                description=f'Payment {payment.payment_reference} processed by {request.user.username}',
+                hotel=booking.hotel,
+                description=(
+                    f'Payment {payment.payment_reference} confirmed by '
+                    f'{request.user.username}'
+                ),
                 metadata={
-                    'booking_id': payment.booking_id,
+                    'booking_id': booking.id,
                     'amount': str(payment.amount),
+                    'confirmation_type': 'staff',
                 },
             )
 

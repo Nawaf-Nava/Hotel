@@ -66,6 +66,35 @@ class TestPaymentFlows:
         client.force_authenticate(user=user)
         return client
 
+    def test_guest_payment_initiation_stays_pending_until_confirmed(
+        self, sample_booking
+    ):
+        from decimal import Decimal
+        from django.urls import reverse
+        from rest_framework import status
+        from payments.models import Payment
+
+        booking = sample_booking
+        booking.payment_status = 'pending'
+        booking.save(update_fields=['payment_status'])
+
+        response = self._client(booking.user).post(
+            reverse('payment-list'),
+            {'booking': booking.id, 'amount': '75.00'},
+            format='json',
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED, response.data
+        payment = Payment.objects.get(id=response.data['id'])
+        assert payment.amount == Decimal('75.00')
+        assert payment.status == 'pending'
+        assert payment.processed_by is None
+        assert payment.processed_at is None
+        assert payment.transaction_id == ''
+
+        booking.refresh_from_db()
+        assert booking.payment_status == 'pending'
+
     def test_partial_refunds_use_remaining_amount_and_update_booking(
         self, sample_booking, manager_user, hotel_staff
     ):
