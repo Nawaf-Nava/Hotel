@@ -366,7 +366,7 @@ class TestPaymentFlows:
         BookingServiceCharge.objects.create(
             booking=booking, service_name='Breakfast',
             quantity=1, unit_price=Decimal('20.00'),
-            total_price=Decimal('20.00'), source_type='',
+            total_price=Decimal('20.00'), source_type='booking_selection',
         )
         BookingServiceCharge.objects.create(
             booking=booking, service_name='Restaurant add-on',
