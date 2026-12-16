@@ -520,6 +520,8 @@ class TestPromotionApplication:
         from bookings.serializers import BookingSerializer
 
         serializer = BookingSerializer(data={
+            'check_in_date': '2030-01-10',
+            'check_out_date': '2030-01-12',
             'rooms': [{'room_id': 1, 'promo_code': 'X' * 51}],
         })
         assert not serializer.is_valid()
