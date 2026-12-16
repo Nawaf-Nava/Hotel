@@ -229,11 +229,6 @@ class PaymentViewSet(viewsets.ModelViewSet):
                     status=status.HTTP_400_BAD_REQUEST
                 )
 
-            # This endpoint is a staff confirmation workflow, not an online
-            # gateway integration. A gateway transaction ID must come from
-            # the actual provider callback, never a fabricated local value.
-            payment.process_payment(staff_user=request.user)
-
             invoice = None
             if payment.invoice_id:
                 invoice = Invoice.objects.select_for_update().get(pk=payment.invoice_id)
@@ -267,7 +262,15 @@ class PaymentViewSet(viewsets.ModelViewSet):
                         {'error': 'Payment exceeds the selected invoice balance.'},
                         status=status.HTTP_400_BAD_REQUEST
                     )
+                # This endpoint is a staff confirmation workflow, not an online
+                # gateway integration. A gateway transaction ID must come from
+                # the actual provider callback, never a fabricated local value.
+                payment.process_payment(staff_user=request.user)
                 invoice.mark_paid(payment.amount)
+            else:
+                # Preserve the existing manual settlement workflow for bookings
+                # that do not yet have an invoice generated.
+                payment.process_payment(staff_user=request.user)
             log_event(
                 request,
                 action='payment_process',

@@ -169,7 +169,8 @@ class TestPaymentFlows:
             hotel_address='Addr', issued_date=date.today(),
         )
         payment = Payment.objects.create(
-            booking=booking, amount=Decimal('200.00'), status='completed',
+            booking=booking, invoice=invoice,
+            amount=Decimal('200.00'), status='completed',
         )
 
         staff_response = self._client(hotel_staff).post(
