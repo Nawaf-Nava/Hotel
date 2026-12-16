@@ -396,6 +396,37 @@ class TestPaymentFlows:
             total_price=Decimal('20.00'),
         ).exists()
 
+    def test_direct_invoice_creation_rejects_duplicate_booking_invoice(
+        self, sample_booking, manager_user
+    ):
+        from decimal import Decimal
+        from django.urls import reverse
+        from rest_framework import status
+        from payments.models import Invoice
+
+        booking = sample_booking
+        Invoice.objects.create(
+            booking=booking, subtotal=Decimal('200.00'),
+            total_amount=Decimal('200.00'), guest_name='Guest',
+            guest_email='guest@example.com', hotel_name='Test Hotel',
+            hotel_address='123 Test Street',
+        )
+
+        response = self._client(manager_user).post(
+            reverse('invoice-list'),
+            {
+                'booking': booking.id,
+                'guest_name': 'Guest',
+                'guest_email': 'guest@example.com',
+                'hotel_name': 'Test Hotel',
+                'hotel_address': '123 Test Street',
+            },
+            format='json',
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert Invoice.objects.filter(booking=booking).count() == 1
+
     def test_invoice_email_is_actually_sent_and_audited(
         self, sample_booking, manager_user
     ):
