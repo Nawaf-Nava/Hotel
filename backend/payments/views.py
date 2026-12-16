@@ -465,7 +465,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             raise ValidationError({'booking': 'A booking is required.'})
 
         with transaction.atomic():
-            booking = Booking.objects.select_for_update().select_related(
+            booking = Booking.objects.select_for_update(of=('self',)).select_related(
                 'hotel', 'room', 'room__hotel'
             ).get(pk=booking.pk)
             hotel = booking.hotel or (booking.room.hotel if booking.room else None)
@@ -542,7 +542,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             # Serialize invoice generation per booking. The existence check
             # must happen after acquiring the booking row lock so concurrent
             # requests cannot create duplicate invoices.
-            booking = Booking.objects.select_for_update().select_related(
+            booking = Booking.objects.select_for_update(of=('self',)).select_related(
                 'user', 'hotel', 'room', 'room__hotel'
             ).prefetch_related('booking_rooms__room').get(pk=booking.pk)
             hotel = booking.hotel or (booking.room.hotel if booking.room else None)
@@ -599,7 +599,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                     (
                         charge.total_price
                         for charge in BookingServiceCharge.objects.filter(
-                            booking=booking, source_type=''
+                            booking=booking, source_type='booking_selection'
                         )
                     ),
                     Decimal('0.00'),
@@ -633,7 +633,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                 # Keep services selected during booking: they are already part
                 # of the booking subtotal and any promotion applied to it.
                 # Only omit later add-on charges when explicitly requested.
-                service_charges = service_charges.filter(source_type='')
+                service_charges = service_charges.filter(source_type='booking_selection')
             for charge in service_charges:
                     InvoiceItem.objects.create(
                         invoice=invoice,
@@ -796,7 +796,8 @@ class BookingServiceChargeViewSet(viewsets.ModelViewSet):
             added_by=self.request.user,
             service_name=service.name,
             unit_price=unit_price,
-            total_price=total_price
+            total_price=total_price,
+            source_type='staff_addon',
         )
 
     @action(detail=False, methods=['get'])
