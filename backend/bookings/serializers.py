@@ -893,7 +893,7 @@ class OrderCreateSerializer(serializers.Serializer):
                     number_of_rooms=len(parsed_rooms),
                     total_price=Decimal('0'),
                     status='confirmed',
-                    payment_status='paid',
+                    payment_status='pending',
                 )
 
                 assigned_room_ids = set()
