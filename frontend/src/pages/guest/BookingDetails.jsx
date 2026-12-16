@@ -203,6 +203,8 @@ const BookingDetails = () => {
       `;
     }
 
+    const grossSubtotal = parseFloat(booking.subtotal_price ?? booking.total_price ?? 0);
+    const discountAmount = parseFloat(booking.discount_amount || 0);
     const printWindow = window.open('', '_blank');
     printWindow.document.write(`
       <!DOCTYPE html>
@@ -447,6 +449,8 @@ const BookingDetails = () => {
           </table>
 
           <div class="totals">
+            <div class="total-row"><span>Subtotal</span><span>£${grossSubtotal.toFixed(2)}</span></div>
+            ${discountAmount > 0 ? `<div class="total-row"><span>Promotion${booking.promo_code ? ` (${booking.promo_code})` : ''}</span><span>-£${discountAmount.toFixed(2)}</span></div>` : ''}
             <div class="total-row grand-total">
               <span>Total</span>
               <span>£${parseFloat(booking.total_price || 0).toFixed(2)}</span>
@@ -940,6 +944,17 @@ const BookingDetails = () => {
                 <Typography sx={{ fontSize: '14px', color: '#222222' }}>
                   £{parseFloat(booking.additional_charges).toFixed(2)}
                 </Typography>
+              </Box>
+            )}
+
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
+              <Typography sx={{ fontSize: '14px', color: '#717171' }}>Subtotal</Typography>
+              <Typography sx={{ fontSize: '14px', color: '#222222' }}>£{parseFloat(booking.subtotal_price ?? booking.total_price ?? 0).toFixed(2)}</Typography>
+            </Box>
+            {parseFloat(booking.discount_amount || 0) > 0 && (
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
+                <Typography sx={{ fontSize: '14px', color: '#16803D' }}>Promotion {booking.promo_code ? `(${booking.promo_code})` : ''}</Typography>
+                <Typography sx={{ fontSize: '14px', color: '#16803D' }}>-£{parseFloat(booking.discount_amount).toFixed(2)}</Typography>
               </Box>
             )}
 

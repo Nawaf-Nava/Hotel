@@ -365,6 +365,7 @@ class BookingSerializer(serializers.ModelSerializer):
         required=False,
         default=list
     )
+    promotion_code = serializers.CharField(write_only=True, required=False, allow_blank=True, max_length=50)
     # Include booking_rooms in response
     booking_rooms = BookingRoomSerializer(many=True, read_only=True)
 
@@ -460,6 +461,7 @@ class BookingSerializer(serializers.ModelSerializer):
 
         ancillary_services = validated_data.pop('ancillary_services', []) or []
         rooms_data = validated_data.pop('rooms', []) or []
+        promotion_code = (validated_data.pop('promotion_code', '') or '').strip()
 
         check_in = validated_data.get('check_in_date')
         check_out = validated_data.get('check_out_date')
@@ -495,6 +497,7 @@ class BookingSerializer(serializers.ModelSerializer):
                 'check_out_date': check_out,
                 'ancillary_services': ancillary_services,
                 'special_requests': validated_data.get('special_requests', ''),
+                'promo_code': promotion_code,
             }]
             ancillary_services = []
         else:
@@ -605,6 +608,8 @@ class BookingSerializer(serializers.ModelSerializer):
 
             validated_data['number_of_rooms'] = len(normalised)
             validated_data['guests_count'] = sum(n['guests_count'] for n in normalised)
+            validated_data['subtotal_price'] = booking_total
+            validated_data['discount_amount'] = Decimal('0.00')
             validated_data['total_price'] = booking_total
             if not validated_data.get('hotel'):
                 validated_data['hotel'] = hotel
@@ -614,6 +619,22 @@ class BookingSerializer(serializers.ModelSerializer):
                 )
 
             booking = Booking.objects.create(**validated_data)
+            code_values = {str(item.get('promo_code', '') or '').strip().upper() for item in rooms_data if str(item.get('promo_code', '') or '').strip()}
+            if promotion_code:
+                code_values.add(promotion_code.upper())
+            if len(code_values) > 1:
+                raise serializers.ValidationError({'promotion_code': 'Use only one promotion code per hotel booking.'})
+            selected_code = next(iter(code_values), '')
+            if selected_code:
+                from .promotions import apply_promotion
+                discount = apply_promotion(
+                    code=selected_code, hotel=hotel, user=booking.user,
+                    booking=booking, subtotal=Decimal(str(booking_total)),
+                )
+                booking.discount_amount = discount
+                booking.promo_code = selected_code
+                booking.total_price = Decimal(str(booking_total)) - discount
+                booking.save(update_fields=['discount_amount', 'promo_code', 'total_price'])
 
             for item in normalised:
                 BookingRoom.objects.create(

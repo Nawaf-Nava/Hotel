@@ -122,6 +122,7 @@ const BookingConfirmation = () => {
 
   const [selectedServices, setSelectedServices] = useState(initialServices);
   const [specialRequests, setSpecialRequests] = useState(initialSpecialRequests);
+  const [promotionCode, setPromotionCode] = useState('');
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [expandedRoomServices, setExpandedRoomServices] = useState({});
 
@@ -290,6 +291,7 @@ const BookingConfirmation = () => {
               price_per_night: item.price_per_night,
               ancillary_services: item.ancillary_services || [],
               special_requests: item.special_requests || '',
+              promo_code: promotionCode.trim(),
             });
           }
         });
@@ -305,6 +307,7 @@ const BookingConfirmation = () => {
           room_type: room?.room_type_category || 'standard',
           special_requests: specialRequests,
           ancillary_services: selectedServices,
+          promotion_code: promotionCode.trim(),
         });
       }
 
@@ -982,6 +985,19 @@ const BookingConfirmation = () => {
                     </Box>
                   );
                 })}
+              </Box>
+
+              {/* Promotion code: validated and priced by the server */}
+              <Box sx={{ py: 2, borderBottom: '1px solid #EBEBEB' }}>
+                <TextField
+                  fullWidth
+                  size="small"
+                  label="Promotion code"
+                  value={promotionCode}
+                  onChange={(event) => setPromotionCode(event.target.value.toUpperCase())}
+                  inputProps={{ maxLength: 50, autoCapitalize: 'characters' }}
+                  helperText="The hotel will validate the code and calculate any discount when you confirm the booking."
+                />
               </Box>
 
               {/* Total */}
