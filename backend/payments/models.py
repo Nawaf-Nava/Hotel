@@ -515,7 +515,7 @@ class SavedCard(models.Model):
                 is_default=True
             ).exclude(pk=self.pk).update(is_default=False)
 
-        # Generate card token if not provided
+        # Legacy local placeholder only. This is not a processor token and must never be used to charge a card.
         if not self.card_token:
             self.card_token = str(uuid.uuid4())
 

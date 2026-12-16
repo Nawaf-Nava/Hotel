@@ -54,8 +54,7 @@ const savedCardService = {
   },
 
   /**
-   * Save a new card
-   * @param {Object} cardData - { card_number, expiry_date, cvv, cardholder_name, card_nickname?, is_default? }
+   * Card enrollment is disabled until a hosted payment provider is configured.
    */
   create: async () => ({
     success: false,

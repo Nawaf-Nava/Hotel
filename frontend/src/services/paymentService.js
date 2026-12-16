@@ -2,8 +2,7 @@ import { bookingsApi } from './api';
 
 export const paymentService = {
   /**
-   * Create a payment intent for a booking.
-   * The backend keeps it pending until a trusted processor confirms settlement.
+   * Online payment creation is intentionally disabled until a trusted provider is configured.
    */
   create: async () => ({
     success: false,

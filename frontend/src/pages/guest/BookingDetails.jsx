@@ -1251,7 +1251,7 @@ const BookingDetails = () => {
                   Contact the hotel to arrange payment. Your booking changes have not been submitted.
                 </Typography>
               </Alert>
-            )}}
+            )}
           </DialogContent>
 
           {!saving && (
