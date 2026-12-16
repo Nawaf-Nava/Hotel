@@ -7,8 +7,8 @@ from django.conf import settings
 class Migration(migrations.Migration):
     dependencies = [
         ('bookings', '0014_alter_booking_payment_status_default'),
-        ('hotels', '0001_initial'),
-        migrations.swappable_dependency('auth.User') if False else migrations.swappable_dependency(settings.AUTH_USER_MODEL),
+        ('hotels', '0010_alter_ancillaryservice_service_type'),
+        migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
     operations = [

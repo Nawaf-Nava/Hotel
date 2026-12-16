@@ -438,6 +438,45 @@ class TestPromotionApplication:
         )
         assert discount == Decimal('40.00')
 
+    def test_order_creation_applies_promotion_to_server_calculated_total(
+        self, guest_user, sample_hotel, sample_room
+    ):
+        from datetime import date, timedelta
+        from decimal import Decimal
+        from types import SimpleNamespace
+        from bookings.models import PromoCode, PromoCodeRedemption
+        from bookings.serializers import OrderCreateSerializer
+
+        PromoCode.objects.create(
+            code='ROOM10', hotel=sample_hotel,
+            discount_type='percentage', discount_value=Decimal('10.00'),
+        )
+        check_in = date.today() + timedelta(days=4)
+        check_out = check_in + timedelta(days=2)
+        serializer = OrderCreateSerializer(
+            data={'rooms': [{
+                'hotel_id': sample_hotel.id,
+                'room_type_category': 'standard',
+                'check_in_date': check_in.isoformat(),
+                'check_out_date': check_out.isoformat(),
+                'guests_count': 1,
+                'promo_code': 'room10',
+            }]},
+            context={'request': SimpleNamespace(user=guest_user)},
+        )
+        assert serializer.is_valid(), serializer.errors
+
+        order = serializer.save()
+        booking = order.bookings.get()
+        assert booking.subtotal_price > Decimal('0.00')
+        assert booking.discount_amount == (
+            booking.subtotal_price * Decimal('0.10')
+        ).quantize(Decimal('0.01'))
+        assert booking.total_price == booking.subtotal_price - booking.discount_amount
+        assert order.total_amount == booking.total_price
+        assert booking.promo_code == 'ROOM10'
+        assert PromoCodeRedemption.objects.get(booking=booking).discount_amount == booking.discount_amount
+
     def test_promotion_rejects_second_use_by_same_user(
         self, guest_user, sample_hotel, sample_booking
     ):
