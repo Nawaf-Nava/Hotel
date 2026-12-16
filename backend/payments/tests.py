@@ -236,8 +236,10 @@ class TestPaymentFlows:
                 hotel_name='Test Hotel', hotel_address='Addr',
             )
         latest_invoice = Invoice.objects.order_by('-created_at', '-id').first()
+        other_invoice = Invoice.objects.exclude(pk=latest_invoice.pk).get()
         payment = Payment.objects.create(
-            booking=booking, amount=Decimal('200.00'), status='pending',
+            booking=booking, invoice=latest_invoice,
+            amount=Decimal('200.00'), status='pending',
         )
         response = self._client(manager_user).post(
             reverse('payment-process', args=[payment.id]), {}, format='json'
@@ -251,6 +253,9 @@ class TestPaymentFlows:
         assert booking.payment_status == 'paid'
         assert latest_invoice.status == 'paid'
         assert latest_invoice.amount_paid == Decimal('200.00')
+        other_invoice.refresh_from_db()
+        assert other_invoice.amount_paid == Decimal('0.00')
+        assert other_invoice.status == 'draft'
 
     def test_invoice_email_is_actually_sent_and_audited(
         self, sample_booking, manager_user

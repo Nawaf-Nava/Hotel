@@ -22,6 +22,12 @@ class Payment(models.Model):
     ]
 
     booking = models.ForeignKey('bookings.Booking', on_delete=models.CASCADE, related_name='payments')
+    # Explicit invoice allocation prevents payments/refunds from being applied
+    # to an arbitrary (for example, most recently created) invoice.
+    invoice = models.ForeignKey(
+        'payments.Invoice', on_delete=models.PROTECT,
+        related_name='payments', null=True, blank=True,
+    )
     payment_reference = models.CharField(max_length=50, unique=True, blank=True)
     amount = models.DecimalField(max_digits=10, decimal_places=2)
     currency = models.CharField(max_length=3, default='GBP')

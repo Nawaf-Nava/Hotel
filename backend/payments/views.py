@@ -105,6 +105,20 @@ class PaymentViewSet(viewsets.ModelViewSet):
         if amount <= 0:
             raise ValidationError({'amount': 'Payment amount must be positive.'})
 
+        invoice = serializer.validated_data.get('invoice')
+        if invoice is not None and invoice.booking_id != booking.id:
+            raise ValidationError({'invoice': 'Invoice must belong to the selected booking.'})
+        if invoice is None:
+            open_invoices = [
+                item for item in Invoice.objects.filter(booking=booking).exclude(status='cancelled')
+                if item.balance_due > 0
+            ]
+            if len(open_invoices) > 1:
+                raise ValidationError({
+                    'invoice': 'This booking has multiple outstanding invoices. Select the invoice to pay.'
+                })
+            invoice = open_invoices[0] if open_invoices else None
+
         # Serialize payment initiation per booking to prevent concurrent
         # requests from reserving more than the outstanding balance.
         with transaction.atomic():
@@ -124,11 +138,19 @@ class PaymentViewSet(viewsets.ModelViewSet):
                     {'amount': 'Payment amount cannot exceed the outstanding balance.'}
                 )
 
+            if invoice is not None:
+                invoice = Invoice.objects.select_for_update().get(pk=invoice.pk)
+                if invoice.booking_id != booking.id or invoice.status == 'cancelled':
+                    raise ValidationError({'invoice': 'Selected invoice is not payable.'})
+                if amount > invoice.balance_due:
+                    raise ValidationError({'amount': 'Payment amount cannot exceed this invoice balance.'})
+
             # Creating a payment only initiates a payment attempt. It must not
             # mark money as received; a verified gateway result or an
             # authorized staff confirmation is required for settlement.
             payment = serializer.save(
                 booking=booking,
+                invoice=invoice,
                 status='pending',
                 processed_by=None,
                 processed_at=None,
@@ -212,10 +234,39 @@ class PaymentViewSet(viewsets.ModelViewSet):
             # the actual provider callback, never a fabricated local value.
             payment.process_payment(staff_user=request.user)
 
-            invoice = Invoice.objects.filter(
-                booking=booking
-            ).exclude(status='cancelled').order_by('-created_at', '-id').first()
+            invoice = None
+            if payment.invoice_id:
+                invoice = Invoice.objects.select_for_update().get(pk=payment.invoice_id)
+            else:
+                # Legacy pending payments have no allocation. Resolve only when
+                # there is exactly one outstanding invoice; never guess by date.
+                open_invoices = [
+                    item for item in Invoice.objects.select_for_update().filter(
+                        booking=booking
+                    ).exclude(status='cancelled')
+                    if item.balance_due > 0
+                ]
+                if len(open_invoices) > 1:
+                    return Response(
+                        {'error': 'This legacy payment must be explicitly allocated to an invoice before settlement.'},
+                        status=status.HTTP_409_CONFLICT
+                    )
+                if open_invoices:
+                    invoice = open_invoices[0]
+                    payment.invoice = invoice
+                    payment.save(update_fields=['invoice', 'updated_at'])
+
             if invoice is not None:
+                if invoice.booking_id != booking.id or invoice.status == 'cancelled':
+                    return Response(
+                        {'error': 'The payment invoice is no longer payable.'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+                if payment.amount > invoice.balance_due:
+                    return Response(
+                        {'error': 'Payment exceeds the selected invoice balance.'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
                 invoice.mark_paid(payment.amount)
             log_event(
                 request,
@@ -296,26 +347,45 @@ class PaymentViewSet(viewsets.ModelViewSet):
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
+                invoice = None
+                if payment.invoice_id:
+                    invoice = Invoice.objects.select_for_update().get(
+                        pk=payment.invoice_id
+                    )
+                else:
+                    # A legacy payment can be inferred only when one invoice
+                    # has a refundable paid balance. Multiple candidates are
+                    # ambiguous and must be reconciled by an administrator.
+                    paid_invoices = list(
+                        Invoice.objects.select_for_update().filter(
+                            booking=booking, amount_paid__gt=0
+                        ).exclude(status='cancelled')
+                    )
+                    if len(paid_invoices) > 1:
+                        return Response(
+                            {'error': 'This legacy payment is not allocated to a unique invoice. Reconcile it before refunding.'},
+                            status=status.HTTP_409_CONFLICT
+                        )
+                    if paid_invoices:
+                        invoice = paid_invoices[0]
+                        payment.invoice = invoice
+                        payment.save(update_fields=['invoice', 'updated_at'])
+
+                if invoice is not None and refund_amount > invoice.amount_paid:
+                    return Response(
+                        {'error': 'Refund exceeds the amount recorded as paid on the linked invoice.'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
                 payment.process_refund(
                     refund_amount, refund_reason, staff_user=request.user
                 )
                 payment._update_booking_payment_status()
 
-                # Invoice allocation is currently booking-level because the
-                # data model does not associate individual payments with an
-                # invoice. Lock the selected invoice while updating its balance.
-                invoice = Invoice.objects.select_for_update().filter(
-                    booking=booking
-                ).exclude(status='cancelled').order_by(
-                    '-created_at', '-id'
-                ).first()
-                if invoice is not None and invoice.amount_paid > 0:
-                    invoice.amount_paid = max(
-                        Decimal('0.00'),
-                        (
-                            Decimal(invoice.amount_paid) - refund_amount
-                        ).quantize(Decimal('0.01')),
-                    )
+                if invoice is not None:
+                    invoice.amount_paid = (
+                        Decimal(invoice.amount_paid) - refund_amount
+                    ).quantize(Decimal('0.01'))
                     if invoice.total_amount > 0 and invoice.amount_paid >= invoice.total_amount:
                         invoice.status = 'paid'
                     elif invoice.amount_paid > 0:

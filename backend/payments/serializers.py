@@ -9,7 +9,7 @@ class PaymentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Payment
         fields = [
-            'id', 'booking', 'payment_reference', 'amount', 'currency',
+            'id', 'booking', 'invoice', 'payment_reference', 'amount', 'currency',
             'status', 'transaction_id', 'description',
             'processed_by', 'processed_at', 'refund_amount', 'refund_reason',
             'refunded_at', 'created_at', 'updated_at'
