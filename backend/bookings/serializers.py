@@ -297,7 +297,10 @@ class BookingDetailSerializer(serializers.ModelSerializer):
             'booking_guests', 'booking_rooms', 'room_reassignments', 'check_in_records', 'service_charges',
             'created_at', 'updated_at'
         ]
-        read_only_fields = ['created_at', 'updated_at', 'booking_reference']
+        read_only_fields = [
+            'created_at', 'updated_at', 'booking_reference',
+            'total_price', 'subtotal_price', 'discount_amount', 'promo_code',
+        ]
 
     def get_user_name(self, obj):
         return obj.user.get_full_name() or obj.user.username
