@@ -436,7 +436,8 @@ class TestPromotionApplication:
             code='CAP50', hotel=sample_hotel, user=guest_user,
             booking=sample_booking, subtotal=Decimal('40.00'),
         )
-        assert discount == Decimal('40.00')
+        # 80% of 40.00 is 32.00; the 50.00 cap does not increase it.
+        assert discount == Decimal('32.00')
 
     def test_order_creation_applies_promotion_to_server_calculated_total(
         self, guest_user, sample_hotel, sample_room
