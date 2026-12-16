@@ -95,6 +95,37 @@ class TestPaymentFlows:
         booking.refresh_from_db()
         assert booking.payment_status == 'pending'
 
+    def test_refund_rejects_non_finite_amounts_and_oversized_reason(
+        self, sample_booking, manager_user
+    ):
+        from decimal import Decimal
+        from django.urls import reverse
+        from rest_framework import status
+        from payments.models import Payment
+
+        payment = Payment.objects.create(
+            booking=sample_booking,
+            amount=Decimal('100.00'),
+            status='completed',
+        )
+        client = self._client(manager_user)
+        url = reverse('payment-refund', args=[payment.id])
+
+        for invalid_amount in ('NaN', 'Infinity', '-Infinity'):
+            response = client.post(
+                url, {'amount': invalid_amount}, format='json'
+            )
+            assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+        response = client.post(
+            url, {'amount': '10.00', 'reason': 'x' * 2001}, format='json'
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+        payment.refresh_from_db()
+        assert payment.refund_amount == Decimal('0.00')
+        assert payment.status == 'completed'
+
     def test_partial_refunds_use_remaining_amount_and_update_booking(
         self, sample_booking, manager_user, hotel_staff
     ):
