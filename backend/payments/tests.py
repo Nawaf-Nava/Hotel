@@ -348,6 +348,54 @@ class TestPaymentFlows:
         room_item = InvoiceItem.objects.get(invoice=invoice, item_type='room_charge')
         assert room_item.total_price == Decimal('150.00')
 
+    def test_invoice_without_additional_services_keeps_booking_total_reconciled(
+        self, sample_booking, manager_user
+    ):
+        from decimal import Decimal
+        from django.urls import reverse
+        from rest_framework import status
+        from payments.models import BookingServiceCharge, Invoice, InvoiceItem
+
+        booking = sample_booking
+        booking.subtotal_price = Decimal('150.00')
+        booking.discount_amount = Decimal('30.00')
+        booking.total_price = Decimal('120.00')
+        booking.save(update_fields=[
+            'subtotal_price', 'discount_amount', 'total_price'
+        ])
+        BookingServiceCharge.objects.create(
+            booking=booking, service_name='Breakfast',
+            quantity=1, unit_price=Decimal('20.00'),
+            total_price=Decimal('20.00'), source_type='',
+        )
+        BookingServiceCharge.objects.create(
+            booking=booking, service_name='Restaurant add-on',
+            quantity=1, unit_price=Decimal('15.00'),
+            total_price=Decimal('15.00'), source_type='restaurant_order',
+            source_id=987,
+        )
+
+        response = self._client(manager_user).post(
+            reverse('invoice-generate'),
+            {'booking_id': booking.id, 'include_service_charges': False},
+            format='json',
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED, response.data
+        invoice = Invoice.objects.get(booking=booking)
+        assert invoice.subtotal == Decimal('150.00')
+        assert invoice.discount_amount == Decimal('30.00')
+        assert invoice.total_amount == Decimal('120.00')
+        items = list(InvoiceItem.objects.filter(invoice=invoice))
+        assert sum((item.total_price for item in items), Decimal('0.00')) == Decimal('150.00')
+        assert not InvoiceItem.objects.filter(
+            invoice=invoice, description='Restaurant add-on'
+        ).exists()
+        assert InvoiceItem.objects.filter(
+            invoice=invoice, description='Breakfast',
+            total_price=Decimal('20.00'),
+        ).exists()
+
     def test_invoice_email_is_actually_sent_and_audited(
         self, sample_booking, manager_user
     ):
