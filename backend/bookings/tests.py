@@ -366,3 +366,31 @@ class TestPromoCode:
         sample_booking.save()
 
         assert sample_booking.promo_code == 'SUMMER2024'
+
+@pytest.mark.django_db
+def test_multi_room_order_creates_bookings_with_pending_payment(
+    guest_user, sample_hotel, sample_room
+):
+    from datetime import date, timedelta
+    from types import SimpleNamespace
+    from bookings.serializers import OrderCreateSerializer
+
+    check_in = date.today() + timedelta(days=3)
+    check_out = check_in + timedelta(days=2)
+    serializer = OrderCreateSerializer(
+        data={
+            'rooms': [{
+                'hotel_id': sample_hotel.id,
+                'room_type_category': 'standard',
+                'check_in_date': check_in.isoformat(),
+                'check_out_date': check_out.isoformat(),
+                'guests_count': 1,
+            }]
+        },
+        context={'request': SimpleNamespace(user=guest_user)},
+    )
+    assert serializer.is_valid(), serializer.errors
+
+    order = serializer.save()
+    booking = order.bookings.get()
+    assert booking.payment_status == 'pending'
