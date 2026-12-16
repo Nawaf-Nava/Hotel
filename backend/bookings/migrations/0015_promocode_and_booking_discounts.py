@@ -65,7 +65,7 @@ class Migration(migrations.Migration):
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('booking', models.OneToOneField(on_delete=django.db.models.deletion.PROTECT, related_name='promo_redemption', to='bookings.booking')),
                 ('promo', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='redemptions', to='bookings.promocode')),
-                ('user', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='promo_redemptions', to='AUTH_USER_MODEL')),
+                ('user', models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name='promo_redemptions', to=settings.AUTH_USER_MODEL)),
             ],
             options={'ordering': ['-created_at']},
         ),
