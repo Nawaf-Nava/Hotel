@@ -478,6 +478,53 @@ class TestPromotionApplication:
         assert booking.promo_code == 'ROOM10'
         assert PromoCodeRedemption.objects.get(booking=booking).discount_amount == booking.discount_amount
 
+    def test_direct_booking_serializer_applies_promotion_to_server_calculated_total(
+        self, guest_user, sample_hotel, sample_room
+    ):
+        from datetime import date, timedelta
+        from decimal import Decimal
+        from types import SimpleNamespace
+        from bookings.models import PromoCode, PromoCodeRedemption
+        from bookings.serializers import BookingSerializer
+
+        PromoCode.objects.create(
+            code='DIRECT10', hotel=sample_hotel,
+            discount_type='percentage', discount_value=Decimal('10.00'),
+        )
+        check_in = date.today() + timedelta(days=5)
+        check_out = check_in + timedelta(days=2)
+        serializer = BookingSerializer(
+            data={
+                'hotel': sample_hotel.id,
+                'room': sample_room.id,
+                'check_in_date': check_in.isoformat(),
+                'check_out_date': check_out.isoformat(),
+                'guests_count': 1,
+                'promotion_code': 'direct10',
+            },
+            context={'request': SimpleNamespace(user=guest_user)},
+        )
+        assert serializer.is_valid(), serializer.errors
+
+        booking = serializer.save(user=guest_user)
+        assert booking.subtotal_price > Decimal('0.00')
+        assert booking.discount_amount == (
+            booking.subtotal_price * Decimal('0.10')
+        ).quantize(Decimal('0.01'))
+        assert booking.total_price == booking.subtotal_price - booking.discount_amount
+        assert booking.promo_code == 'DIRECT10'
+        redemption = PromoCodeRedemption.objects.get(booking=booking)
+        assert redemption.discount_amount == booking.discount_amount
+
+    def test_booking_serializer_rejects_invalid_room_promo_code(self):
+        from bookings.serializers import BookingSerializer
+
+        serializer = BookingSerializer(data={
+            'rooms': [{'room_id': 1, 'promo_code': 'X' * 51}],
+        })
+        assert not serializer.is_valid()
+        assert 'rooms' in serializer.errors
+
     def test_promotion_rejects_second_use_by_same_user(
         self, guest_user, sample_hotel, sample_booking
     ):
