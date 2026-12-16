@@ -69,7 +69,7 @@ jobs:
           POSTGRES_PASSWORD: postgres
         ports: ['5432:5432']
         options: >-
-          --health-cmd pg_isready --health-interval 10s
+          --health-cmd "pg_isready -U postgres -d zap_test_db" --health-interval 10s
           --health-timeout 5s --health-retries 5
       redis:
         image: redis:alpine
@@ -113,7 +113,7 @@ jobs:
           target: 'http://127.0.0.1:8000/health/'
           rules_file_name: '.zap/rules.tsv'
           cmd_options: '-I'
-          allow_issue_writing: true
+          allow_issue_writing: false
       - name: Stop backend
         if: always()
         run: pkill -f gunicorn || true
