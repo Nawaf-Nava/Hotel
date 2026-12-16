@@ -197,8 +197,8 @@ const BookingDetails = () => {
         <tr>
           <td style="padding: 12px; border-bottom: 1px solid #eee;">${booking.room_type_label || booking.room_type_requested || 'Room'} (${booking.guests_count} guests)</td>
           <td style="padding: 12px; border-bottom: 1px solid #eee; text-align: center;">${nights}</td>
-          <td style="padding: 12px; border-bottom: 1px solid #eee; text-align: right;">£${(parseFloat(booking.total_price || 0) / nights).toFixed(2)}</td>
-          <td style="padding: 12px; border-bottom: 1px solid #eee; text-align: right;">£${parseFloat(booking.total_price || 0).toFixed(2)}</td>
+          <td style="padding: 12px; border-bottom: 1px solid #eee; text-align: right;">£${(parseFloat(booking.subtotal_price ?? booking.total_price ?? 0) / nights).toFixed(2)}</td>
+          <td style="padding: 12px; border-bottom: 1px solid #eee; text-align: right;">£${parseFloat(booking.subtotal_price ?? booking.total_price ?? 0).toFixed(2)}</td>
         </tr>
       `;
     }
