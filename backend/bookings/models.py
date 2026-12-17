@@ -186,6 +186,14 @@ class Booking(models.Model):
         """Calculate the number of nights for this booking"""
         return (self.check_out_date - self.check_in_date).days
 
+    @property
+    def amount_due(self):
+        """Total amount owed, including charges recorded at check-out."""
+        return (
+            Decimal(self.total_price or Decimal('0.00'))
+            + Decimal(self.additional_charges or Decimal('0.00'))
+        )
+
     def is_active(self):
         return self.status == 'confirmed'
 
