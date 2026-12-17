@@ -102,7 +102,7 @@ const Register = () => {
 
       // Clean up empty optional fields (remove empty strings and null values)
       const cleanedValues = Object.fromEntries(
-        Object.entries(values).filter(([_, v]) => v !== '' && v !== null)
+        Object.entries(values).filter(([, v]) => v !== '' && v !== null)
       );
 
       const result = await authService.register(cleanedValues);
