@@ -1145,7 +1145,7 @@ def test_no_show_persists_full_fee_and_reconciles_payment_status(
     staff_client, sample_booking
 ):
     from decimal import Decimal
-    from payments.models import CancellationFee, Payment
+    from payments.models import CancellationFee, Invoice, InvoiceItem, Payment
 
     booking = sample_booking
     booking.check_in_date = date.today()
@@ -1162,6 +1162,26 @@ def test_no_show_persists_full_fee_and_reconciles_payment_status(
         amount=Decimal('200.00'),
         status='completed',
     )
+    invoice = Invoice.objects.create(
+        booking=booking,
+        subtotal=Decimal('200.00'),
+        total_amount=Decimal('200.00'),
+        amount_paid=Decimal('200.00'),
+        status='paid',
+        issued_date=date.today(),
+        guest_name='Guest',
+        guest_email='guest@example.com',
+        hotel_name='Test Hotel',
+        hotel_address='Address',
+    )
+    InvoiceItem.objects.create(
+        invoice=invoice,
+        item_type='room_charge',
+        description='Reserved room',
+        quantity=2,
+        unit_price=Decimal('100.00'),
+        total_price=Decimal('200.00'),
+    )
 
     response = staff_client.post(
         reverse('booking-no-show', args=[booking.id]),
@@ -1176,4 +1196,12 @@ def test_no_show_persists_full_fee_and_reconciles_payment_status(
     assert fee.fee_amount == Decimal('200.00')
     assert booking.amount_due == Decimal('200.00')
     assert booking.payment_status == 'paid'
+    invoice.refresh_from_db()
+    assert invoice.total_amount == Decimal('200.00')
+    assert invoice.status == 'paid'
+    assert not invoice.items.filter(item_type='room_charge').exists()
+    assert invoice.items.filter(
+        item_type='cancellation_fee',
+        total_price=Decimal('200.00'),
+    ).exists()
 
