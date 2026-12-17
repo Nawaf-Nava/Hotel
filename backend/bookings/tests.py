@@ -1023,3 +1023,54 @@ def test_booking_update_allows_special_requests_without_repricing(sample_booking
     assert updated.special_requests == 'Late arrival requested'
     assert updated.total_price == sample_booking.total_price
 
+@pytest.mark.django_db
+def test_guest_search_does_not_match_contact_data_from_another_hotel(
+    staff_client, staff_user, guest_user, sample_hotel, sample_room
+):
+    from hotels.models import Hotel
+
+    staff_user.assigned_hotel = sample_hotel
+    staff_user.save(update_fields=['assigned_hotel'])
+    other_hotel = Hotel.objects.create(
+        name='Private Other Hotel',
+        location='Other Location',
+        address='456 Other Street',
+        city='Other City',
+        country='Other Country',
+        description='Private hotel',
+        star_rating=3,
+    )
+    Booking.objects.create(
+        user=guest_user,
+        hotel=sample_hotel,
+        room=sample_room,
+        check_in_date=date.today() + timedelta(days=45),
+        check_out_date=date.today() + timedelta(days=47),
+        guests_count=1,
+        total_price='150.00',
+        status='confirmed',
+    )
+    other_booking = Booking.objects.create(
+        user=guest_user,
+        hotel=other_hotel,
+        check_in_date=date.today() + timedelta(days=50),
+        check_out_date=date.today() + timedelta(days=52),
+        guests_count=1,
+        total_price='150.00',
+        status='confirmed',
+    )
+    BookingGuest.objects.create(
+        booking=other_booking,
+        guest_type='primary',
+        full_name='Private Contact Marker',
+        email='private.marker@example.com',
+        phone='+967799999999',
+    )
+
+    response = staff_client.get(
+        reverse('order-guest-search'),
+        {'q': 'Private Contact Marker', 'hotel': sample_hotel.id},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert not any(item['id'] == guest_user.id for item in response.data)
+
