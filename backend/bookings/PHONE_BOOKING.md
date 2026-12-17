@@ -65,7 +65,7 @@ For a caller without an account, omit `guest_user_id` and explicitly set `create
 
 ## Check-out charges and amount due
 
-Additional charges recorded during check-out are validated as non-negative monetary values with at most two decimal places. They are stored separately from the original booking total and included in the final invoice and payment balance. The payable amount is the booking total plus check-out charges; selected services are already included in the booking total and must not be counted again.
+Additional charges recorded during check-out are validated as non-negative monetary values with at most two decimal places. They are stored separately from the original booking total and included in the final invoice and payment balance. The payable amount includes the discounted booking total, separately recorded check-out charges, and post-booking add-ons (staff-added services, restaurant orders, and service requests). Services selected during the original booking are already included in the booking total and are not counted twice.
 
 ## Controls
 
