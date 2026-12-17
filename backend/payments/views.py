@@ -358,6 +358,14 @@ class PaymentViewSet(viewsets.ModelViewSet):
                     {'error': 'Only pending payments can be processed'},
                     status=status.HTTP_400_BAD_REQUEST
                 )
+            if (
+                isinstance(payment.gateway_response, dict)
+                and payment.gateway_response.get('checkout_session_id')
+            ):
+                return Response(
+                    {'error': 'Hosted-checkout payments must be settled by a verified provider webhook, not manual confirmation.'},
+                    status=status.HTTP_409_CONFLICT
+                )
 
             total_paid = sum(
                 (p.amount - p.refund_amount)
