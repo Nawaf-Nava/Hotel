@@ -225,11 +225,26 @@ class Invoice(models.Model):
         return f"{prefix}-{new_num:04d}"
 
     def calculate_totals(self):
-        """Recalculate invoice totals from line items"""
+        """Recalculate invoice totals and settlement status from line items."""
         items = self.items.all()
-        self.subtotal = sum(item.total_price for item in items)
-        self.total_amount = self.subtotal + self.tax_amount - self.discount_amount
-        self.save()
+        self.subtotal = sum(
+            (Decimal(item.total_price) for item in items),
+            Decimal('0.00'),
+        )
+        self.total_amount = (
+            self.subtotal + self.tax_amount - self.discount_amount
+        )
+        if self.total_amount > 0 and self.amount_paid >= self.total_amount:
+            self.status = 'paid'
+        elif self.amount_paid > 0:
+            self.status = 'partially_paid'
+        elif self.issued_date:
+            self.status = 'issued'
+        else:
+            self.status = 'draft'
+        self.save(update_fields=[
+            'subtotal', 'total_amount', 'status', 'updated_at',
+        ])
 
     def issue(self):
         """Issue the invoice"""
