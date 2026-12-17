@@ -188,10 +188,19 @@ class Booking(models.Model):
 
     @property
     def amount_due(self):
-        """Total amount owed, including charges recorded at check-out."""
+        """Total amount owed, including post-booking service and check-out charges."""
+        from django.db.models import Sum
+        from payments.models import BookingServiceCharge
+
+        post_booking_services = BookingServiceCharge.objects.filter(
+            booking_id=self.pk,
+            source_type__in=['staff_addon', 'service_request', 'restaurant_order'],
+        ).aggregate(total=Sum('total_price'))['total'] or Decimal('0.00')
+
         return (
             Decimal(self.total_price or Decimal('0.00'))
             + Decimal(self.additional_charges or Decimal('0.00'))
+            + Decimal(post_booking_services)
         )
 
     def is_active(self):
