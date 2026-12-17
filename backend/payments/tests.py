@@ -3,6 +3,7 @@ Payments Module Tests
 Basic tests for payment processing and data encryption
 """
 import pytest
+from decimal import Decimal
 from payments.models import Payment, SavedCard
 from datetime import date, timedelta
 
