@@ -23,7 +23,6 @@ import {
   Fade,
   LinearProgress,
   alpha,
-  useTheme,
   Snackbar,
   Dialog,
   DialogContent,
@@ -55,7 +54,7 @@ import hotelService from '../../services/hotelService';
 import HotelFormModal from '../../components/admin/HotelFormModal';
 import { useNotificationContext } from '../../context/NotificationContext';
 
-const StatsCard = ({ title, value, icon: Icon, color, subtitle }) => {
+const StatsCard = ({ title, value, icon, color, subtitle }) => {
   return (
     <Card
       elevation={0}
@@ -94,7 +93,7 @@ const StatsCard = ({ title, value, icon: Icon, color, subtitle }) => {
               flexShrink: 0,
             }}
           >
-            <Icon sx={{ fontSize: 28 }} />
+            <Box component={icon} sx={{ fontSize: 28 }} />
           </Avatar>
         </Box>
       </CardContent>
@@ -117,7 +116,6 @@ const StarRating = ({ rating }) => (
 );
 
 const HotelManagement = () => {
-  const theme = useTheme();
   const navigate = useNavigate();
   const { addNotification } = useNotificationContext();
   const [hotels, setHotels] = useState([]);
