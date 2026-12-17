@@ -1087,3 +1087,46 @@ def test_staff_addon_created_before_invoice_stays_linked_after_generation(
         source_type='staff_addon', source_id=charge.pk,
     ).exists()
 
+@pytest.mark.django_db
+def test_send_invoice_email_includes_itemized_totals(staff_client, sample_booking):
+    from decimal import Decimal
+    from django.core import mail
+    from django.urls import reverse
+    from rest_framework import status as http_status
+    from payments.models import Invoice, InvoiceItem
+
+    invoice = Invoice.objects.create(
+        booking=sample_booking,
+        subtotal=Decimal('125.00'),
+        discount_amount=Decimal('5.00'),
+        tax_amount=Decimal('0.00'),
+        total_amount=Decimal('120.00'),
+        amount_paid=Decimal('20.00'),
+        status='partially_paid',
+        guest_name='Invoice Guest',
+        guest_email='invoice.guest@example.com',
+        hotel_name='Test Hotel',
+        hotel_address='Test Address',
+    )
+    InvoiceItem.objects.create(
+        invoice=invoice,
+        item_type='room_charge',
+        description='Deluxe room stay',
+        quantity=2,
+        unit_price=Decimal('62.50'),
+        total_price=Decimal('125.00'),
+    )
+
+    response = staff_client.post(
+        reverse('invoice-send-email', args=[invoice.id]),
+        format='json',
+    )
+
+    assert response.status_code == http_status.HTTP_200_OK, response.data
+    assert len(mail.outbox) == 1
+    body = mail.outbox[0].body
+    assert 'Deluxe room stay' in body
+    assert 'Subtotal: GBP 125.00' in body
+    assert 'Discount: GBP 5.00' in body
+    assert 'Balance due: GBP 100.00' in body
+
