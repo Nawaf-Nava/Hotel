@@ -111,7 +111,6 @@ const UserFormModal = ({ open, handleClose, userToEdit, handleSave, forceRole = 
 
   const isNewUser = !userToEdit;
   const isManager = currentUser?.role === 'manager';
-  const showHotelField = ['staff', 'manager'].includes(forceRole) || (!forceRole && ['staff', 'manager'].includes(userToEdit?.role));
 
   // Parse existing phone number into country code and number
   const parsePhoneNumber = (phone) => {
@@ -235,11 +234,7 @@ const UserFormModal = ({ open, handleClose, userToEdit, handleSave, forceRole = 
 
     // Check if there's anything to update (for edit mode)
     if (!isNewUser) {
-      let hasChanges = false;
-      for (let pair of formData.entries()) {
-        hasChanges = true;
-        break;
-      }
+      const hasChanges = Array.from(formData.keys()).length > 0;
       if (!hasChanges) {
         setError('No changes detected.');
         setLoading(false);
@@ -293,9 +288,9 @@ const UserFormModal = ({ open, handleClose, userToEdit, handleSave, forceRole = 
     setLoading(false);
   };
 
-  const SectionHeader = ({ icon: Icon, title }) => (
+  const SectionHeader = ({ icon, title }) => (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 1.5 }}>
-      <Icon sx={{ fontSize: 16, color: 'primary.main' }} />
+      <Box component={icon} sx={{ fontSize: 16, color: 'primary.main' }} />
       <Typography variant="caption" fontWeight={600} color="text.secondary" sx={{ textTransform: 'uppercase', letterSpacing: '0.5px' }}>
         {title}
       </Typography>
