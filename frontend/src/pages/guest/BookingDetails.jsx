@@ -82,21 +82,6 @@ const calculateNights = (checkIn, checkOut) => {
   return Math.ceil((end - start) / (1000 * 60 * 60 * 24));
 };
 
-const getCancellationFee = (checkInDate, totalPrice) => {
-  const now = new Date();
-  const checkIn = new Date(checkInDate);
-  const daysUntilCheckIn = Math.ceil((checkIn - now) / (1000 * 60 * 60 * 24));
-  const price = parseFloat(totalPrice) || 0;
-
-  if (daysUntilCheckIn > 14) {
-    return { fee: 0, description: 'Free cancellation (more than 14 days notice)', type: 'free' };
-  } else if (daysUntilCheckIn >= 3) {
-    return { fee: price * 0.5, description: '50% of first night (3-14 days notice)', type: 'partial' };
-  } else {
-    return { fee: price, description: '100% of first night (less than 72 hours notice)', type: 'full' };
-  }
-};
-
 const BookingDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -106,6 +91,9 @@ const BookingDetails = () => {
   const [loading, setLoading] = useState(true);
   const [booking, setBooking] = useState(null);
   const [cancelDialog, setCancelDialog] = useState(false);
+  const [cancellationQuote, setCancellationQuote] = useState(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteError, setQuoteError] = useState('');
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [expandedRooms, setExpandedRooms] = useState({});
@@ -137,6 +125,20 @@ const BookingDetails = () => {
       navigate('/guest/my-bookings');
     }
     setLoading(false);
+  };
+
+  const handleOpenCancellationDialog = async () => {
+    setCancelDialog(true);
+    setCancellationQuote(null);
+    setQuoteError('');
+    setQuoteLoading(true);
+    const result = await bookingService.getCancellationQuote(id);
+    if (result.success) {
+      setCancellationQuote(result.data);
+    } else {
+      setQuoteError(result.error?.detail || result.error?.message || 'Unable to calculate the cancellation fee.');
+    }
+    setQuoteLoading(false);
   };
 
   const handleCancelBooking = async () => {
@@ -622,7 +624,11 @@ const BookingDetails = () => {
   const hasMultipleRooms = booking.booking_rooms && booking.booking_rooms.length > 0;
   const canCancel = ['pending', 'confirmed'].includes(booking.status);
   const canEdit = ['pending', 'confirmed'].includes(booking.status);
-  const cancellationInfo = canCancel ? getCancellationFee(booking.check_in_date, booking.total_price) : null;
+  const cancellationInfo = cancellationQuote ? {
+    fee: cancellationQuote.fee_amount,
+    description: cancellationQuote.description,
+    type: cancellationQuote.fee_type === 'free' ? 'free' : cancellationQuote.fee_type === 'partial' ? 'partial' : 'full',
+  } : null;
 
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: '#FFFFFF' }}>
@@ -716,7 +722,7 @@ const BookingDetails = () => {
             </Button>
             {canCancel && (
               <Button
-                onClick={() => setCancelDialog(true)}
+                onClick={handleOpenCancellationDialog}
                 sx={{
                   borderRadius: '8px',
                   textTransform: 'none',
@@ -1049,6 +1055,8 @@ const BookingDetails = () => {
           </Box>
 
           <DialogContent sx={{ p: 3 }}>
+            {quoteLoading && <Alert severity="info" sx={{ mb: 3 }}>Calculating the cancellation fee…</Alert>}
+            {quoteError && <Alert severity="error" sx={{ mb: 3 }}>{quoteError}</Alert>}
             {cancellationInfo && (
               <Alert
                 severity={cancellationInfo.type === 'free' ? 'success' : cancellationInfo.type === 'partial' ? 'warning' : 'error'}
