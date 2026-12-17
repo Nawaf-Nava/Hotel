@@ -348,6 +348,64 @@ class TestPaymentFlows:
         room_item = InvoiceItem.objects.get(invoice=invoice, item_type='room_charge')
         assert room_item.total_price == Decimal('150.00')
 
+    def test_invoice_includes_additional_checkout_charges(
+        self, sample_booking, manager_user
+    ):
+        from decimal import Decimal
+        from django.urls import reverse
+        from rest_framework import status
+        from payments.models import Invoice, InvoiceItem
+
+        booking = sample_booking
+        booking.subtotal_price = Decimal('150.00')
+        booking.discount_amount = Decimal('30.00')
+        booking.total_price = Decimal('120.00')
+        booking.additional_charges = Decimal('25.00')
+        booking.save(update_fields=[
+            'subtotal_price', 'discount_amount', 'total_price',
+            'additional_charges',
+        ])
+
+        response = self._client(manager_user).post(
+            reverse('invoice-generate'),
+            {'booking_id': booking.id},
+            format='json',
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED, response.data
+        invoice = Invoice.objects.get(booking=booking)
+        assert invoice.subtotal == Decimal('175.00')
+        assert invoice.discount_amount == Decimal('30.00')
+        assert invoice.total_amount == Decimal('145.00')
+        checkout_item = InvoiceItem.objects.get(
+            invoice=invoice, description='Additional checkout charges'
+        )
+        assert checkout_item.total_price == Decimal('25.00')
+
+    def test_guest_can_initiate_payment_for_booking_and_checkout_charges(
+        self, sample_booking
+    ):
+        from decimal import Decimal
+        from django.urls import reverse
+        from rest_framework import status
+        from payments.models import Payment
+
+        booking = sample_booking
+        booking.total_price = Decimal('120.00')
+        booking.additional_charges = Decimal('25.00')
+        booking.save(update_fields=['total_price', 'additional_charges'])
+
+        response = self._client(booking.user).post(
+            reverse('payment-list'),
+            {'booking': booking.id, 'amount': '145.00'},
+            format='json',
+        )
+
+        assert response.status_code == status.HTTP_201_CREATED, response.data
+        payment = Payment.objects.get(pk=response.data['id'])
+        assert payment.amount == Decimal('145.00')
+        assert payment.status == 'pending'
+
     def test_invoice_without_additional_services_keeps_booking_total_reconciled(
         self, sample_booking, manager_user
     ):
