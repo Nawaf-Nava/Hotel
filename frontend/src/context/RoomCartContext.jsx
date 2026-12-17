@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components */
 /**
  * Room Cart Context - Manages selected room types for multi-room reservations
  *
@@ -122,8 +123,6 @@ export const RoomCartProvider = ({ children }) => {
     }
 
     // Determine dates to use
-    let finalCheckIn = checkIn;
-    let finalCheckOut = checkOut;
     let datesUpdated = false;
 
     if (currentItems.length > 0 && reservationDates.checkIn && reservationDates.checkOut) {
@@ -131,8 +130,6 @@ export const RoomCartProvider = ({ children }) => {
       if (checkIn !== reservationDates.checkIn || checkOut !== reservationDates.checkOut) {
         datesUpdated = true;
       }
-      finalCheckIn = reservationDates.checkIn;
-      finalCheckOut = reservationDates.checkOut;
     } else {
       // First item - set reservation dates
       setReservationDates({ checkIn, checkOut });
@@ -188,7 +185,7 @@ export const RoomCartProvider = ({ children }) => {
 
       if (newQuantity <= 0) {
         // Remove item
-        const { [key]: removed, ...rest } = prev;
+        const { [key]: _removed, ...rest } = prev;
         // If cart becomes empty, clear reservation dates
         if (Object.keys(rest).length === 0) {
           setReservationDates({ checkIn: null, checkOut: null });
