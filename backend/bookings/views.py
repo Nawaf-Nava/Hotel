@@ -133,98 +133,123 @@ class BookingViewSet(viewsets.ModelViewSet):
         return queryset
 
     def calculate_cancellation_fee(self, booking):
-        """
-        Calculate cancellation fee based on policy:
-        - More than 14 days: Free
-        - 3-14 days: 50% of first night
-        - Less than 72 hours: 100% of first night
-        - No-show: 100% of entire booking
-        """
-        now = timezone.now().date()
-        check_in = booking.check_in_date
-        days_until_checkin = (check_in - now).days
+        """Return the fee dictated by the single authoritative cancellation policy."""
+        from payments.models import CancellationFee
 
-        total_price = booking.total_price or Decimal('0')
-
-        # Calculate nights for first night price estimation
-        nights = (booking.check_out_date - booking.check_in_date).days
-        first_night_price = total_price / max(nights, 1)
-
-        if days_until_checkin > 14:
-            return Decimal('0'), 'free', 'Free cancellation (more than 14 days notice)'
-        elif days_until_checkin >= 3:
-            fee = first_night_price * Decimal('0.5')
-            return fee, 'partial', '50% of first night (3-14 days notice)'
-        else:
-            fee = first_night_price
-            return fee, 'full', '100% of first night (less than 72 hours notice)'
+        fee = CancellationFee.calculate_fee(booking)
+        fee_type = fee['fee_type']
+        descriptions = {
+            'free': 'Free cancellation (more than 14 days notice)',
+            'partial': '50% of first-night room charges (3-14 days notice)',
+            'full_first_night': '100% of first-night room charges (less than 72 hours notice)',
+            'full_booking': '100% of the booking value (check-in date reached or passed)',
+        }
+        return fee['fee_amount'], fee_type, descriptions[fee_type]
 
     @action(detail=True, methods=['post'])
     def cancel(self, request, pk=None):
-        """
-        Cancel a booking with fee calculation based on cancellation policy.
-        """
-        booking = self.get_object()
-
-        # Check if booking can be cancelled
-        if booking.status in ['cancelled', 'checked_out', 'completed', 'no_show']:
+        """Cancel a booking atomically and persist its policy fee for accounting."""
+        reason = request.data.get('reason', '')
+        if not isinstance(reason, str) or len(reason) > 2000:
             return Response(
-                {'detail': f'Cannot cancel a booking with status: {booking.status}'},
-                status=status.HTTP_400_BAD_REQUEST
+                {'detail': 'Cancellation reason must be text of at most 2000 characters.'},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if booking.status == 'checked_in':
-            return Response(
-                {'detail': 'Cannot cancel a booking that has already checked in'},
-                status=status.HTTP_400_BAD_REQUEST
+        from payments.models import CancellationFee, Invoice, InvoiceItem
+
+        with transaction.atomic():
+            # Lock the booking so concurrent cancellation requests cannot both
+            # create side effects or race with check-in/payment operations.
+            booking = Booking.objects.select_for_update().select_related(
+                'hotel', 'room'
+            ).get(pk=self.get_object().pk)
+
+            if booking.status in ['cancelled', 'checked_out', 'completed', 'no_show']:
+                return Response(
+                    {'detail': f'Cannot cancel a booking with status: {booking.status}'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if booking.status == 'checked_in':
+                return Response(
+                    {'detail': 'Cannot cancel a booking that has already checked in'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            fee_data = CancellationFee.calculate_fee(booking)
+            fee, created = CancellationFee.objects.get_or_create(
+                booking=booking,
+                defaults=fee_data,
             )
+            if not created:
+                return Response(
+                    {'detail': 'A cancellation fee record already exists for this booking.'},
+                    status=status.HTTP_409_CONFLICT,
+                )
 
-        # Calculate cancellation fee
-        cancellation_fee, fee_type, fee_description = self.calculate_cancellation_fee(booking)
+            booking.status = 'cancelled'
+            booking.cancelled_at = fee.cancellation_date
+            booking.cancellation_reason = reason.strip()
+            booking.save(update_fields=[
+                'status', 'cancelled_at', 'cancellation_reason', 'updated_at',
+            ])
 
-        # Get cancellation reason from request
-        cancellation_reason = request.data.get('reason', '')
+            # If an invoice was already issued, preserve its paid amount and
+            # append the cancellation fee as a separate, auditable charge.
+            invoice = Invoice.objects.select_for_update().filter(
+                booking=booking
+            ).exclude(status='cancelled').order_by('-created_at', '-id').first()
+            if invoice and fee.fee_amount > 0:
+                InvoiceItem.objects.create(
+                    invoice=invoice,
+                    item_type='cancellation_fee',
+                    description=f'Cancellation Fee ({fee.get_fee_type_display()})',
+                    quantity=1,
+                    unit_price=fee.fee_amount,
+                    total_price=fee.fee_amount,
+                    date=fee.cancellation_date.date(),
+                )
+                invoice.subtotal += fee.fee_amount
+                invoice.total_amount += fee.fee_amount
+                invoice.save(update_fields=[
+                    'subtotal', 'total_amount', 'updated_at',
+                ])
 
-        # Update booking
-        booking.status = 'cancelled'
-        booking.cancelled_at = timezone.now()
-        booking.cancellation_reason = cancellation_reason
-        booking.save()
+            if booking.room_id:
+                from hotels.models import Room
+                Room.objects.filter(pk=booking.room_id).update(status='available')
 
-        # Persist the cancellation fee record for invoicing/auditing
-        try:
-            from payments.models import CancellationFee
-            if not CancellationFee.objects.filter(booking=booking).exists():
-                CancellationFee.create_for_booking(booking)
-        except Exception:
-            pass
-
-        # Update room status back to available if room was assigned
-        if booking.room:
-            booking.room.status = 'available'
-            booking.room.save()
-
-        log_event(
-            request,
-            action='booking_cancel',
-            target=booking,
-            hotel=booking.hotel,
-            description=f'Booking {booking.booking_reference} cancelled (fee: {cancellation_fee})',
-            metadata={'fee_type': fee_type, 'cancellation_fee': str(cancellation_fee)},
-        )
-        # Send notification signal for cancelled booking
-        booking_cancelled.send(sender=self.__class__, booking=booking)
+            log_event(
+                request,
+                action='booking_cancel',
+                target=booking,
+                hotel=booking.hotel,
+                description=(
+                    f'Booking {booking.booking_reference} cancelled '
+                    f'(fee: {fee.fee_amount})'
+                ),
+                metadata={
+                    'fee_type': fee.fee_type,
+                    'cancellation_fee': str(fee.fee_amount),
+                    'cancellation_fee_recorded': True,
+                    'invoice_adjusted': bool(invoice and fee.fee_amount > 0),
+                },
+            )
+            transaction.on_commit(
+                lambda: booking_cancelled.send(
+                    sender=self.__class__, booking=booking
+                )
+            )
 
         return Response({
             'success': True,
             'message': 'Booking cancelled successfully',
             'booking_reference': booking.booking_reference,
-            'cancellation_fee': float(cancellation_fee),
-            'fee_type': fee_type,
-            'fee_description': fee_description,
+            'cancellation_fee': str(fee.fee_amount),
+            'fee_type': fee.fee_type,
+            'fee_description': self.calculate_cancellation_fee(booking)[2],
             'cancelled_at': booking.cancelled_at,
         })
-
     @action(detail=True, methods=['get'])
     def available_rooms(self, request, pk=None):
         """
