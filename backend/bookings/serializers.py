@@ -432,6 +432,39 @@ class BookingSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {'guests_count': 'Guests count must be at least 1.'}
             )
+        if self.instance is not None:
+            protected_fields = {
+                'check_in_date': 'Changing stay dates requires a new availability and price quote.',
+                'check_out_date': 'Changing stay dates requires a new availability and price quote.',
+                'guests_count': 'Changing guest count requires capacity and price revalidation.',
+                'room': 'Room reassignment must be performed through the authorized hotel workflow.',
+                'hotel': 'A booking cannot be moved to another hotel through this endpoint.',
+                'number_of_rooms': 'Changing room count requires a new availability and price quote.',
+                'room_type_requested': 'Changing room type requires a new availability and price quote.',
+                'room_type': 'Changing room type requires a new availability and price quote.',
+            }
+            errors = {}
+            for field, message in protected_fields.items():
+                if field not in attrs:
+                    continue
+                current = (
+                    getattr(self.instance, 'room_type_requested', None)
+                    if field == 'room_type'
+                    else getattr(self.instance, field, None)
+                )
+                requested = attrs[field]
+                if field in ('room', 'hotel'):
+                    current = getattr(current, 'pk', current)
+                    requested = getattr(requested, 'pk', requested)
+                if requested != current:
+                    errors[field] = message
+            for field in ('rooms', 'ancillary_services', 'promotion_code'):
+                if field in attrs:
+                    errors[field] = (
+                        'Room, service and promotion changes require the booking quote workflow.'
+                    )
+            if errors:
+                raise serializers.ValidationError(errors)
         rooms = attrs.get('rooms')
         if rooms is not None:
             for idx, room_data in enumerate(rooms):
