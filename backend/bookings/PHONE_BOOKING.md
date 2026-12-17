@@ -30,13 +30,13 @@ Authentication: required. Only authorized hotel staff may create phone bookings,
 
 Staff can search existing guest accounts before creating a new phone guest:
 
-`GET /api/orders/guest-search/?q=search-term`
+`GET /api/orders/guest-search/?hotel=7&q=search-term`
 
 - Requires an authenticated staff, manager, or administrator account.
 - Requires at least 3 characters.
 - Searches name, username, email, phone, and previously recorded booking-guest contact details.
 - Returns at most 10 active guest accounts.
-- Results are restricted to guests who have a booking at a hotel accessible to the requesting staff member.
+- Results are restricted to guests with booking history at the explicitly selected hotel, and that hotel must be within the requesting staff member's access scope.
 - The response includes the guest account ID and contact fields needed to confirm the selection in the phone-booking form.
 
 ## New phone guest profile
@@ -70,7 +70,7 @@ Additional charges recorded during check-out are validated as non-negative monet
 ## Controls
 
 - Staff role and hotel access are checked server-side.
-- Existing guest IDs must identify an active guest account.
+- Existing guest IDs must identify an active guest account with booking history at one of the selected hotels.
 - Existing guest selection and new-profile creation cannot be requested together.
 - Name, email, and phone lengths are validated; non-empty email addresses are validated.
 - The booking is owned by the guest profile; the authenticated staff member remains the actor for service charges and audit events.
