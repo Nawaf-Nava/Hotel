@@ -5,14 +5,17 @@ from decimal import Decimal
 from django.db import transaction
 
 from core.audit import log_security_event
-from payments.models import BookingServiceCharge, Invoice, InvoiceItem
+from payments.models import (
+    BookingServiceCharge, Invoice, InvoiceItem, sync_booking_payment_status,
+)
+from bookings.models import Booking
 
 
 def _find_open_invoice(booking):
     """Return the booking's current open invoice, if one has been issued."""
     return Invoice.objects.filter(
         booking=booking,
-        status__in=['draft', 'issued', 'partially_paid'],
+        status__in=['draft', 'issued', 'partially_paid', 'paid'],
     ).order_by('-created_at').first()
 
 
@@ -46,6 +49,7 @@ def add_charge_to_booking(
     if amount < 0:
         raise ValueError('Charge amount cannot be negative.')
 
+    booking = Booking.objects.select_for_update().get(pk=booking.pk)
     charge = BookingServiceCharge.objects.create(
         booking=booking,
         service=service,
@@ -74,6 +78,7 @@ def add_charge_to_booking(
             source_id=source_id,
         )
         invoice.calculate_totals()
+    sync_booking_payment_status(booking)
     return charge
 
 
@@ -92,6 +97,7 @@ def reverse_charge_from_booking(
     the same source, recalculates the affected invoice(s), and reduces the
     booking's additional_charges total. Returns the reversed amount.
     """
+    booking = Booking.objects.select_for_update().get(pk=booking.pk)
     charges = BookingServiceCharge.objects.filter(
         booking=booking,
         source_type=source_type,
@@ -112,6 +118,8 @@ def reverse_charge_from_booking(
     items.delete()
     for invoice in Invoice.objects.filter(id__in=invoice_ids):
         invoice.calculate_totals()
+
+    sync_booking_payment_status(booking)
 
     # Charges are represented by BookingServiceCharge and invoice items.
     # Do not subtract them from additional_charges: that field stores
