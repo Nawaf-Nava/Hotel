@@ -25,8 +25,6 @@ import {
   MenuItem,
   Avatar,
   Divider,
-  useTheme,
-  useMediaQuery,
   Badge,
   Tooltip,
   alpha,
@@ -72,11 +70,9 @@ const formatRelativeTime = (timestamp) => {
 
 const AdminLayout = ({ children }) => {
   const { user, logout } = useAuth();
-  const { notifications, unreadCount, markAsRead, clearAll } = useNotificationContext();
+  const { notifications, unreadCount, markAsRead } = useNotificationContext();
   const navigate = useNavigate();
   const location = useLocation();
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [anchorElUser, setAnchorElUser] = useState(null);
@@ -138,11 +134,6 @@ const AdminLayout = ({ children }) => {
     if (notification.link) {
       navigate(notification.link);
     }
-  };
-
-  const handleClearAll = () => {
-    clearAll();
-    handleCloseNotifications();
   };
 
   const handleLogout = async () => {
