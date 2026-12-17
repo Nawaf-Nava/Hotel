@@ -283,7 +283,8 @@ class TestServiceRequestLifecycle:
         req.refresh_from_db()
         assert req.payment_status == 'charged_to_room'
         sample_booking.refresh_from_db()
-        assert sample_booking.additional_charges == Decimal('20.00')
+        assert sample_booking.additional_charges == Decimal('0.00')
+        assert sample_booking.amount_due == Decimal('220.00')
         invoice.refresh_from_db()
         assert invoice.subtotal == Decimal('220.00')
 
@@ -297,6 +298,7 @@ class TestServiceRequestLifecycle:
         assert req.payment_status == 'refunded'
         sample_booking.refresh_from_db()
         assert sample_booking.additional_charges == Decimal('0.00')
+        assert sample_booking.amount_due == Decimal('200.00')
         assert not BookingServiceCharge.objects.filter(source_id=req.id).exists()
         assert not InvoiceItem.objects.filter(source_id=req.id).exists()
         invoice.refresh_from_db()
