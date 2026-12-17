@@ -1175,3 +1175,90 @@ def test_available_services_requires_hotel_and_scopes_results(staff_client, staf
     assert [item['id'] for item in response.data] == [own_service.id]
     assert other_service.id not in [item['id'] for item in response.data]
 
+@pytest.mark.django_db
+def test_invoice_exposes_credit_balance_without_negative_amount_due(sample_booking):
+    from decimal import Decimal
+    from payments.models import Invoice
+    from payments.serializers import InvoiceSerializer
+
+    invoice = Invoice.objects.create(
+        booking=sample_booking,
+        subtotal=Decimal('50.00'),
+        total_amount=Decimal('50.00'),
+        amount_paid=Decimal('120.00'),
+        guest_name='Guest',
+        guest_email='guest@example.com',
+        hotel_name='Test Hotel',
+        hotel_address='Address',
+    )
+    assert invoice.balance_due == Decimal('0.00')
+    assert invoice.credit_balance == Decimal('70.00')
+    payload = InvoiceSerializer(invoice).data
+    assert payload['balance_due'] == '0.00'
+    assert payload['credit_balance'] == '70.00'
+
+
+@pytest.mark.django_db
+def test_service_charge_cannot_be_removed_below_paid_invoice_total(
+    staff_client, sample_booking
+):
+    from decimal import Decimal
+    from django.urls import reverse
+    from rest_framework import status as http_status
+    from hotels.models import AncillaryService
+    from payments.models import BookingServiceCharge, Invoice, InvoiceItem
+
+    booking = sample_booking
+    service = AncillaryService.objects.create(
+        hotel=booking.hotel,
+        name='Paid Laundry',
+        service_type='laundry',
+        price=Decimal('20.00'),
+        pricing_type='one_time',
+        is_active=True,
+    )
+    invoice = Invoice.objects.create(
+        booking=booking,
+        subtotal=Decimal('120.00'),
+        total_amount=Decimal('120.00'),
+        amount_paid=Decimal('120.00'),
+        status='paid',
+        issued_date=date.today(),
+        guest_name='Guest',
+        guest_email='guest@example.com',
+        hotel_name='Test Hotel',
+        hotel_address='Address',
+    )
+    charge = BookingServiceCharge.objects.create(
+        booking=booking,
+        service=service,
+        service_name=service.name,
+        quantity=1,
+        persons=1,
+        days=1,
+        unit_price=Decimal('20.00'),
+        total_price=Decimal('20.00'),
+        source_type='staff_addon',
+    )
+    charge.source_id = charge.pk
+    charge.save(update_fields=['source_id'])
+    InvoiceItem.objects.create(
+        invoice=invoice,
+        item_type='extra_service',
+        description=service.name,
+        quantity=1,
+        unit_price=Decimal('20.00'),
+        total_price=Decimal('20.00'),
+        source_type='staff_addon',
+        source_id=charge.pk,
+    )
+
+    response = staff_client.delete(
+        reverse('service-charge-detail', args=[charge.pk])
+    )
+    assert response.status_code == http_status.HTTP_400_BAD_REQUEST
+    assert BookingServiceCharge.objects.filter(pk=charge.pk).exists()
+    invoice.refresh_from_db()
+    assert invoice.total_amount == Decimal('120.00')
+    assert invoice.amount_paid == Decimal('120.00')
+
