@@ -143,6 +143,10 @@ const BookingDetail = () => {
   const [payments, setPayments] = useState([]);
   const [invoiceLoading, setInvoiceLoading] = useState(false);
   const [paymentActionId, setPaymentActionId] = useState(null);
+  const [manualPaymentDialog, setManualPaymentDialog] = useState(false);
+  const [manualAmount, setManualAmount] = useState('');
+  const [manualDescription, setManualDescription] = useState('');
+  const [manualSaving, setManualSaving] = useState(false);
   const [refundDialog, setRefundDialog] = useState(false);
   const [refundTarget, setRefundTarget] = useState(null);
   const [refundAmount, setRefundAmount] = useState('');
@@ -213,6 +217,36 @@ const BookingDetail = () => {
       showError(result.error?.detail || result.error?.error || result.error?.message || 'Failed to send invoice email');
     }
     setInvoiceLoading(false);
+  };
+
+  const openManualPaymentDialog = () => {
+    const received = payments
+      .filter(payment => ['completed', 'partially_refunded'].includes(payment.status))
+      .reduce((sum, payment) => sum + Number(payment.amount || 0) - Number(payment.refund_amount || 0), 0);
+    const outstanding = Math.max(0, Number(booking?.amount_due || 0) - received);
+    setManualAmount(outstanding.toFixed(2));
+    setManualDescription('Manual payment received at hotel');
+    setManualPaymentDialog(true);
+  };
+
+  const handleCreateManualPayment = async () => {
+    if (!booking?.id) return;
+    setManualSaving(true);
+    const result = await paymentService.createManual({
+      booking: booking.id,
+      invoice: invoice?.id || null,
+      amount: manualAmount,
+      currency: invoice?.currency || 'GBP',
+      description: manualDescription,
+    });
+    setManualSaving(false);
+    if (result.success) {
+      showSuccess('Manual payment record created. Confirm receipt from the payment history after checking the funds.');
+      setManualPaymentDialog(false);
+      await fetchBooking();
+    } else {
+      showError(result.error?.detail || result.error?.error || result.error?.message || 'Unable to create manual payment record.');
+    }
   };
 
   const handleConfirmPayment = async (payment) => {
@@ -670,6 +704,11 @@ const BookingDetail = () => {
                     </Typography>
                   </Box>
 
+                  <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 1 }}>
+                    <Button size="small" variant="outlined" onClick={openManualPaymentDialog}>
+                      Record manual payment
+                    </Button>
+                  </Box>
                   {payments.length > 0 && (
                     <>
                       <Divider sx={{ my: 1.5 }} />
@@ -1405,6 +1444,43 @@ const BookingDetail = () => {
               }}
             >
               {cancelLoading ? <CircularProgress size={22} sx={{ color: 'white' }} /> : 'Cancel Booking'}
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        <Dialog open={manualPaymentDialog} onClose={() => !manualSaving && setManualPaymentDialog(false)} maxWidth="sm" fullWidth>
+          <DialogTitle>Record manual payment</DialogTitle>
+          <DialogContent>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              Use this for cash, bank transfer, or another payment received outside the online gateway. This creates a pending record only; a staff member must confirm receipt.
+            </Typography>
+            <TextField
+              fullWidth
+              required
+              type="number"
+              label="Amount received"
+              value={manualAmount}
+              onChange={event => setManualAmount(event.target.value)}
+              inputProps={{ min: 0.01, max: Number(booking?.amount_due || 0), step: 0.01 }}
+              sx={{ mb: 2 }}
+            />
+            <TextField
+              fullWidth
+              required
+              label="Payment method / receipt reference"
+              value={manualDescription}
+              onChange={event => setManualDescription(event.target.value)}
+              inputProps={{ maxLength: 255 }}
+            />
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setManualPaymentDialog(false)} disabled={manualSaving}>Cancel</Button>
+            <Button
+              variant="contained"
+              onClick={handleCreateManualPayment}
+              disabled={manualSaving || !manualAmount || !Number.isFinite(Number(manualAmount)) || Number(manualAmount) <= 0 || !manualDescription.trim()}
+            >
+              {manualSaving ? <CircularProgress size={18} /> : 'Create pending record'}
             </Button>
           </DialogActions>
         </Dialog>
