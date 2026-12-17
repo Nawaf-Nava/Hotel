@@ -22,7 +22,6 @@ import {
   Divider,
   LinearProgress,
   alpha,
-  useTheme,
   FormControl,
   InputLabel,
   Badge,
@@ -68,8 +67,7 @@ const roleConfig = {
   guest: { color: '#7b1fa2', bgColor: '#f3e5f5', icon: GuestIcon, label: 'Guest' },
 };
 
-const StatsCard = ({ title, value, icon: Icon, color, subtitle }) => {
-  const theme = useTheme();
+const StatsCard = ({ title, value, icon, color, subtitle }) => {
   return (
     <Card
       elevation={0}
@@ -108,7 +106,7 @@ const StatsCard = ({ title, value, icon: Icon, color, subtitle }) => {
               flexShrink: 0,
             }}
           >
-            <Icon sx={{ fontSize: 28 }} />
+            <Box component={icon} sx={{ fontSize: 28 }} />
           </Avatar>
         </Box>
       </CardContent>
