@@ -109,7 +109,7 @@ const StatCard = ({ title, value, subtitle, icon: Icon, color, trend, trendValue
             height: 56,
           }}
         >
-          <Icon sx={{ fontSize: 28 }} />
+          <Box component={Icon} sx={{ fontSize: 28 }} />
         </Avatar>
       </Box>
     </CardContent>
@@ -136,7 +136,7 @@ const QuickActionCard = ({ title, description, icon: Icon, color, onClick }) => 
   >
     <CardContent sx={{ p: 2, display: 'flex', alignItems: 'center', gap: 2 }}>
       <Avatar sx={{ bgcolor: alpha(color, 0.1), color }}>
-        <Icon />
+        <Box component={Icon} />
       </Avatar>
       <Box>
         <Typography variant="subtitle2" fontWeight={600}>
@@ -300,7 +300,6 @@ const Dashboard = () => {
       for (let i = 11; i >= 0; i--) {
         const date = new Date();
         date.setMonth(date.getMonth() - i);
-        const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
         const monthStart = new Date(date.getFullYear(), date.getMonth(), 1);
         const monthEnd = new Date(date.getFullYear(), date.getMonth() + 1, 0, 23, 59, 59);
 
@@ -351,7 +350,6 @@ const Dashboard = () => {
     const activeBookings = bookings.filter(b => b.status !== 'cancelled');
 
     const trends = [];
-    const now = new Date();
     let daysBack, daysForward, groupBy;
 
     switch (period) {
@@ -403,8 +401,6 @@ const Dashboard = () => {
         const weekEnd = new Date(weekStart);
         weekEnd.setDate(weekEnd.getDate() + 6);
 
-        const weekStartStr = weekStart.toISOString().split('T')[0];
-        const weekEndStr = weekEnd.toISOString().split('T')[0];
 
         // Count average daily reservations for the week
         let totalReservations = 0;
