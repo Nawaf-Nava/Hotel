@@ -82,6 +82,11 @@ const roomService = {
    */
   patch: async (id, roomData) => {
     try {
+      // Room operational state is changed only through the audited state machine.
+      if (Object.keys(roomData || {}).length === 1 && roomData.status) {
+        const response = await api.post(`/rooms/${id}/set-status/`, { status: roomData.status });
+        return { success: true, data: response.data };
+      }
       const response = await api.patch(`/rooms/${id}/`, roomData);
       return { success: true, data: response.data };
     } catch (error) {
