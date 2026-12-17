@@ -531,7 +531,7 @@ const Profile = () => {
       } else {
         setUsernameError(result.error?.username?.[0] || result.error || 'Failed to update username');
       }
-    } catch (error) {
+    } catch {
       setUsernameError('Failed to update username');
     }
     setSavingUsername(false);
@@ -627,7 +627,7 @@ const Profile = () => {
         month: 'long',
         year: 'numeric'
       });
-    } catch (e) {
+    } catch {
       return dateString;
     }
   };
