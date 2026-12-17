@@ -247,12 +247,12 @@ const BookingDetail = () => {
     });
   };
 
-  // Calculate total price
+  // Booking total already includes selected services and applied discounts.
+  // Check-out charges are stored separately and added exactly once here.
   const calculateTotal = () => {
-    const roomPrice = parseFloat(booking?.total_price || 0);
-    const additionalChargesAmount = parseFloat(booking?.additional_charges || 0);
-    const servicesTotal = booking?.service_charges?.reduce((sum, s) => sum + parseFloat(s.total_price || 0), 0) || 0;
-    return (roomPrice + additionalChargesAmount + servicesTotal).toFixed(2);
+    const bookingTotal = parseFloat(booking?.total_price || 0);
+    const checkoutCharges = parseFloat(booking?.additional_charges || 0);
+    return (bookingTotal + checkoutCharges).toFixed(2);
   };
 
   if (loading) {
@@ -558,14 +558,22 @@ const BookingDetail = () => {
 
                   <InfoRow
                     icon={Hotel}
-                    label="Room Charge"
-                    value={`£${parseFloat(booking.total_price || 0).toFixed(2)} (${booking.number_of_nights} night${booking.number_of_nights > 1 ? 's' : ''})`}
+                    label="Booking Total (after discounts)"
+                    value={`£${parseFloat(booking.total_price || 0).toFixed(2)}`}
                   />
+
+                  {parseFloat(booking.discount_amount || 0) > 0 && (
+                    <InfoRow
+                      icon={PromoIcon}
+                      label="Promotion Discount"
+                      value={`-£${parseFloat(booking.discount_amount).toFixed(2)}`}
+                    />
+                  )}
 
                   {booking.service_charges && booking.service_charges.length > 0 && (
                     <InfoRow
                       icon={ServicesIcon}
-                      label="Additional Services"
+                      label="Included Services"
                       value={`£${booking.service_charges.reduce((sum, s) => sum + parseFloat(s.total_price || 0), 0).toFixed(2)} (${booking.service_charges.length} service${booking.service_charges.length > 1 ? 's' : ''})`}
                     />
                   )}
