@@ -155,10 +155,9 @@ class GuestServiceManager:
         if booking.status not in ('confirmed', 'checked_in'):
             raise ValueError('Services can only be charged to active bookings.')
 
-        booking.additional_charges = (
-            Decimal(booking.additional_charges or 0) + Decimal(request_obj.total_price)
-        ).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-        booking.save(update_fields=['additional_charges'])
+        # BookingServiceCharge is the authoritative folio record. Keeping
+        # the same amount in additional_charges would double-count it in
+        # Booking.amount_due and invoice generation.
         request_obj.payment_status = 'charged_to_room'
         request_obj.save(update_fields=['payment_status', 'updated_at'])
 
