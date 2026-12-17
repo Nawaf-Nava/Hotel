@@ -783,7 +783,7 @@ const BookingConfirmation = () => {
                   </Box>
                   <Box>
                     <Typography sx={{ fontSize: { xs: '14px', sm: '16px' }, fontWeight: 600, color: '#222222' }}>Cancellation policy</Typography>
-                    <Typography sx={{ fontSize: { xs: '12px', sm: '14px' }, color: '#008A05', fontWeight: 500 }}>Free cancellation for 14+ days</Typography>
+                    <Typography sx={{ fontSize: { xs: '12px', sm: '14px' }, color: '#008A05', fontWeight: 500 }}>Free cancellation for more than 14 days</Typography>
                   </Box>
                 </Box>
                 {showPolicies ? <ExpandLess sx={{ color: '#717171', fontSize: { xs: 20, sm: 24 } }} /> : <ExpandMore sx={{ color: '#717171', fontSize: { xs: 20, sm: 24 } }} />}
@@ -1086,7 +1086,7 @@ const BookingConfirmation = () => {
               <Box sx={{ mt: { xs: 1.5, sm: 2 }, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1 }}>
                 <CheckCircle sx={{ fontSize: { xs: 14, sm: 16 }, color: '#008A05' }} />
                 <Typography sx={{ fontSize: { xs: '11px', sm: '13px' }, color: '#717171' }}>
-                  Free cancellation for 14+ days before check-in
+                  Free cancellation for more than 14 days before check-in
                 </Typography>
               </Box>
             </Paper>
