@@ -182,7 +182,7 @@ class Room(models.Model):
         Checks both legacy single-room bookings (Booking.room) and multi-room
         booking entries (BookingRoom), including confirmed and checked-in stays.
         """
-        if not self.is_active or not self.is_available:
+        if not self.is_active or not self.is_available or self.status != 'available':
             return False
         if not check_in or not check_out or check_out <= check_in:
             return False
