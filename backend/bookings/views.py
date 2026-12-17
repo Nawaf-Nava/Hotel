@@ -184,7 +184,9 @@ class BookingViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        from payments.models import CancellationFee, Invoice, InvoiceItem
+        from payments.models import (
+            CancellationFee, Invoice, InvoiceItem, sync_booking_payment_status,
+        )
 
         with transaction.atomic():
             # Lock the booking so concurrent cancellation requests cannot both
@@ -274,6 +276,8 @@ class BookingViewSet(viewsets.ModelViewSet):
             if booking.room_id:
                 from hotels.models import Room
                 Room.objects.filter(pk=booking.room_id).update(status='available')
+
+            sync_booking_payment_status(booking)
 
             log_event(
                 request,
@@ -528,13 +532,75 @@ class BookingViewSet(viewsets.ModelViewSet):
                 booking.room.status = 'cleaning'
                 booking.room.save(update_fields=['status', 'updated_at'])
 
+            # If the invoice was already issued before check-out, reconcile its
+            # additional checkout charge now instead of leaving a stale total.
+            from payments.models import Invoice, InvoiceItem, sync_booking_payment_status
+            invoice = Invoice.objects.select_for_update().filter(
+                booking=booking
+            ).exclude(status='cancelled').order_by('-created_at', '-id').first()
+            invoice_adjusted = False
+            if invoice:
+                line = invoice.items.filter(
+                    item_type='other',
+                    description='Additional checkout charges',
+                ).first()
+                previous_charge = Decimal(line.total_price) if line else Decimal('0.00')
+                delta = additional_charges - previous_charge
+                if additional_charges > 0:
+                    if line:
+                        line.quantity = 1
+                        line.unit_price = additional_charges
+                        line.total_price = additional_charges
+                        line.date = booking.checked_out_at.date()
+                        line.save(update_fields=[
+                            'quantity', 'unit_price', 'total_price', 'date',
+                        ])
+                    else:
+                        InvoiceItem.objects.create(
+                            invoice=invoice,
+                            item_type='other',
+                            description='Additional checkout charges',
+                            quantity=1,
+                            unit_price=additional_charges,
+                            total_price=additional_charges,
+                            date=booking.checked_out_at.date(),
+                        )
+                elif line:
+                    line.delete()
+
+                if delta:
+                    invoice.subtotal = max(
+                        Decimal('0.00'),
+                        Decimal(invoice.subtotal) + delta,
+                    )
+                    invoice.total_amount = (
+                        invoice.subtotal + invoice.tax_amount - invoice.discount_amount
+                    )
+                    if invoice.amount_paid >= invoice.total_amount and invoice.total_amount > 0:
+                        invoice.status = 'paid'
+                    elif invoice.amount_paid > 0:
+                        invoice.status = 'partially_paid'
+                    elif invoice.issued_date:
+                        invoice.status = 'issued'
+                    else:
+                        invoice.status = 'draft'
+                    invoice.save(update_fields=[
+                        'subtotal', 'total_amount', 'status', 'updated_at',
+                    ])
+                    invoice_adjusted = True
+
+            sync_booking_payment_status(booking)
+
             log_event(
                 request,
                 action='booking_check_out',
                 target=booking,
                 hotel=booking.hotel,
                 description=f'Booking {booking.booking_reference} checked out',
-                metadata={'additional_charges': str(additional_charges)},
+                metadata={
+                    'additional_charges': str(additional_charges),
+                    'invoice_adjusted': invoice_adjusted,
+                },
             )
 
         booking_checked_out.send(sender=self.__class__, booking=booking)
