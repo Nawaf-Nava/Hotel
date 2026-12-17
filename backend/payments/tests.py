@@ -627,3 +627,50 @@ class TestGatewayCheckoutAndWebhook:
                     amount='25.00',
                     currency='GBP',
                 )
+
+
+    def test_mismatched_verified_webhook_is_not_consumed_or_settled(
+        self, sample_booking, monkeypatch
+    ):
+        from types import SimpleNamespace
+        from django.urls import reverse
+        from payments.models import GatewayEvent
+        from rest_framework.test import APIClient
+
+        payment = Payment.objects.create(
+            booking=sample_booking,
+            amount='25.00',
+            status='pending',
+        )
+        normalized_event = SimpleNamespace(
+            event_id='evt-mismatched-amount',
+            payment_reference=payment.payment_reference,
+            status='succeeded',
+            amount='24.00',
+            currency=payment.currency,
+            transaction_id='provider-tx-1',
+        )
+        adapter = SimpleNamespace(
+            verify_webhook=lambda **kwargs: normalized_event,
+        )
+        monkeypatch.setattr(
+            'payments.views.get_webhook_gateway',
+            lambda provider: adapter,
+        )
+
+        response = APIClient().post(
+            reverse(
+                'payment-gateway-webhook',
+                kwargs={'provider': 'test-provider'},
+            ),
+            data=b'{}',
+            content_type='application/json',
+        )
+        payment.refresh_from_db()
+        assert response.status_code == 400
+        assert payment.status == 'pending'
+        assert payment.transaction_id == ''
+        assert not GatewayEvent.objects.filter(
+            provider='test-provider',
+            event_id='evt-mismatched-amount',
+        ).exists()
