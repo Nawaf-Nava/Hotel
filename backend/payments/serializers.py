@@ -34,12 +34,13 @@ class InvoiceItemSerializer(serializers.ModelSerializer):
 class InvoiceSerializer(serializers.ModelSerializer):
     items = InvoiceItemSerializer(many=True, read_only=True)
     balance_due = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    credit_balance = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
 
     class Meta:
         model = Invoice
         fields = [
             'id', 'booking', 'invoice_number', 'subtotal', 'tax_amount',
-            'discount_amount', 'total_amount', 'amount_paid', 'balance_due',
+            'discount_amount', 'total_amount', 'amount_paid', 'balance_due', 'credit_balance',
             'currency', 'status', 'issued_date', 'due_date', 'guest_name',
             'guest_email', 'guest_address', 'hotel_name', 'hotel_address',
             'notes', 'items', 'created_at', 'updated_at'
