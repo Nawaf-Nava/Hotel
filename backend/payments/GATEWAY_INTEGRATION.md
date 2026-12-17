@@ -41,6 +41,21 @@ The existing staff-confirmation workflow remains separate. A test double may be
 used in automated tests, but no successful mock provider may be enabled in a
 normal application runtime.
 
+## Manual payment ledger
+
+Hotel staff can create a pending payment record for funds received outside the
+application (for example, cash or a bank transfer). The record is not treated
+as paid until an authorized staff member confirms receipt. This workflow is
+separate from hosted checkout: a payment with a provider checkout session
+cannot be manually settled and must be reconciled by a verified provider
+webhook.
+
+Managers and administrators can record partial or full refunds in the hotel
+ledger. The interface and audit trail explicitly distinguish this accounting
+record from an actual transfer of funds. For a gateway-originated payment, the
+refund must first be completed through the provider's merchant workflow and
+then reconciled in the hotel ledger until provider refund APIs are implemented.
+
 ## Refund behavior and current limitation
 
 The manager-only refund endpoint currently records a manually approved refund in
