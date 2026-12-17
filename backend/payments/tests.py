@@ -899,3 +899,44 @@ class TestSandboxGatewayEndToEnd:
         settings.TESTING = False
         with pytest.raises(GatewayConfigurationError):
             SandboxTestGateway()
+
+@pytest.mark.django_db
+def test_generate_invoice_for_cancelled_booking_only_bills_cancellation_fee(
+    staff_client, sample_booking
+):
+    from django.urls import reverse
+    from rest_framework import status as http_status
+    from payments.models import CancellationFee, Invoice, InvoiceItem
+
+    booking = sample_booking
+    booking.check_in_date = date.today() + timedelta(days=5)
+    booking.check_out_date = booking.check_in_date + timedelta(days=2)
+    booking.total_price = Decimal('200.00')
+    booking.subtotal_price = Decimal('200.00')
+    booking.discount_amount = Decimal('25.00')
+    booking.status = 'cancelled'
+    booking.save(update_fields=[
+        'check_in_date', 'check_out_date', 'total_price',
+        'subtotal_price', 'discount_amount', 'status',
+    ])
+    fee = CancellationFee.create_for_booking(booking)
+
+    response = staff_client.post(
+        reverse('invoice-generate'),
+        {'booking_id': booking.id},
+        format='json',
+    )
+
+    assert response.status_code == http_status.HTTP_201_CREATED, response.data
+    invoice = Invoice.objects.get(booking=booking)
+    assert invoice.discount_amount == Decimal('0.00')
+    assert invoice.subtotal == fee.fee_amount
+    assert invoice.total_amount == fee.fee_amount
+    assert InvoiceItem.objects.filter(
+        invoice=invoice, item_type='cancellation_fee',
+        total_price=fee.fee_amount,
+    ).exists()
+    assert not InvoiceItem.objects.filter(
+        invoice=invoice, item_type='room_charge',
+    ).exists()
+
