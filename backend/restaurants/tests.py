@@ -206,7 +206,8 @@ class TestRestaurantOrdering:
         assert menu_item.stock_quantity == 8
 
         sample_booking.refresh_from_db()
-        assert sample_booking.additional_charges == Decimal('25.00')
+        assert sample_booking.additional_charges == Decimal('0.00')
+        assert sample_booking.amount_due == Decimal('225.00')
 
         charge = BookingServiceCharge.objects.get(
             booking=sample_booking, source_type='restaurant_order', source_id=order.id
@@ -364,6 +365,8 @@ class TestRestaurantOrdering:
     def test_status_transitions_validate_and_cancel_reverses_charge_and_stock(
         self, guest_client, manager_client, sample_booking, restaurant, menu_item
     ):
+        sample_booking.additional_charges = Decimal('12.50')
+        sample_booking.save(update_fields=['additional_charges'])
         invoice = Invoice.objects.create(
             booking=sample_booking,
             guest_name='Guest', guest_email='guest@example.com',
@@ -402,7 +405,8 @@ class TestRestaurantOrdering:
         assert menu_item.stock_quantity == 10
 
         sample_booking.refresh_from_db()
-        assert sample_booking.additional_charges == Decimal('0.00')
+        assert sample_booking.additional_charges == Decimal('12.50')
+        assert sample_booking.amount_due == Decimal('212.50')
         assert not BookingServiceCharge.objects.filter(source_id=order_id).exists()
         assert not InvoiceItem.objects.filter(source_id=order_id).exists()
         invoice.refresh_from_db()
