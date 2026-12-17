@@ -552,6 +552,46 @@ class OrderViewSet(viewsets.ModelViewSet):
             return OrderCreateSerializer
         return OrderSerializer
 
+    @action(detail=False, methods=['get'], url_path='guest-search')
+    def guest_search(self, request):
+        """Search only guest accounts with prior bookings in hotels accessible to this staff member."""
+        if not is_staff_role(request.user):
+            raise PermissionDenied('Only authorized hotel staff can search guest accounts.')
+
+        query = str(request.query_params.get('q', '')).strip()
+        if len(query) < 3:
+            return Response(
+                {'q': 'Enter at least 3 characters to search guest records.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        User = get_user_model()
+        accessible = accessible_hotels(request.user)
+        guests = User.objects.filter(
+            role='guest',
+            is_active=True,
+            bookings__hotel__in=accessible,
+        ).filter(
+            Q(first_name__icontains=query) |
+            Q(last_name__icontains=query) |
+            Q(username__icontains=query) |
+            Q(email__icontains=query) |
+            Q(phone_number__icontains=query) |
+            Q(bookings__booking_guests__full_name__icontains=query) |
+            Q(bookings__booking_guests__email__icontains=query) |
+            Q(bookings__booking_guests__phone__icontains=query)
+        ).distinct().order_by('first_name', 'last_name')[:10]
+
+        return Response([
+            {
+                'id': guest.id,
+                'full_name': (guest.get_full_name() or guest.username),
+                'email': guest.email,
+                'phone': guest.phone_number,
+            }
+            for guest in guests
+        ])
+
     @action(detail=False, methods=['post'], url_path='phone-booking')
     def phone_booking(self, request):
         """Create a phone booking for an existing guest or a new non-login guest profile."""
