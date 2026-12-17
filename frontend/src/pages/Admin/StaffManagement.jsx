@@ -64,7 +64,7 @@ const StaffManagement = () => {
   const { showSuccess, showError } = useNotification();
   const [loading, setLoading] = useState(true);
   const [staff, setStaff] = useState([]);
-  const [hotels, setHotels] = useState([]);
+  const [, setHotels] = useState([]);
   const [filters, setFilters] = useState({
     hotel: '',
     role: '',
