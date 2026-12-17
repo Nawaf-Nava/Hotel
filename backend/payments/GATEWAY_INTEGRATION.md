@@ -41,6 +41,22 @@ The existing staff-confirmation workflow remains separate. A test double may be
 used in automated tests, but no successful mock provider may be enabled in a
 normal application runtime.
 
+## Refund behavior and current limitation
+
+The manager-only refund endpoint currently records a manually approved refund in
+the application's payment and invoice ledgers. It does not contact an external
+payment provider and must not be presented as proof that funds were returned to
+a card, wallet, or bank account. Its audit metadata explicitly records
+`gateway_refund: false`.
+
+Although the provider contract includes `create_refund`, wiring provider refund
+requests and verifying their asynchronous outcomes is not yet implemented.
+Before enabling real online payments, implement provider-specific idempotent
+refund requests, persist provider refund identifiers, and reconcile verified
+refund events before marking a gateway refund as completed. Until then, any
+external refund must be completed and verified through the provider's own
+merchant interface, then recorded through the authorized manual workflow.
+
 ## Compliance note
 
 Using hosted checkout can reduce the card-data scope handled by this application.
