@@ -623,9 +623,21 @@ const BookingDetail = () => {
                       />
                       <InfoRow
                         icon={MoneyIcon}
+                        label="Amount Paid"
+                        value={`£${parseFloat(invoice.amount_paid || 0).toFixed(2)}`}
+                      />
+                      <InfoRow
+                        icon={MoneyIcon}
                         label="Invoice Balance"
                         value={`£${parseFloat(invoice.balance_due || 0).toFixed(2)}`}
                       />
+                      {parseFloat(invoice.credit_balance || 0) > 0 && (
+                        <InfoRow
+                          icon={MoneyIcon}
+                          label="Guest Credit Pending Refund"
+                          value={`£${parseFloat(invoice.credit_balance).toFixed(2)}`}
+                        />
+                      )}
                     </>
                   )}
 
