@@ -27,7 +27,6 @@ import {
 } from '@mui/icons-material';
 import { roomService, hotelService } from '../../services';
 import { useNotification } from '../../hooks/useNotification';
-import { useAuth } from '../../context/AuthContext';
 import Hero from '../../components/landing/Hero';
 
 // Airbnb-style animation timing
