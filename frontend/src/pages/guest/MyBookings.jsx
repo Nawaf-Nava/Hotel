@@ -38,7 +38,6 @@ import Hero from '../../components/landing/Hero';
 import { bookingService, paymentService } from '../../services';
 import { printInvoice } from '../../utils/invoicePrint';
 import { useNotification } from '../../hooks/useNotification';
-import { useAuth } from '../../context/AuthContext';
 
 const statusConfig = {
   pending: { label: 'Pending', color: '#F59E0B', bgColor: '#FEF3C7' },
@@ -52,7 +51,6 @@ const statusConfig = {
 
 const MyBookings = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
   const { showSuccess, showError } = useNotification();
   const [loading, setLoading] = useState(true);
   const [bookings, setBookings] = useState([]);
