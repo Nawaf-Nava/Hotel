@@ -761,14 +761,18 @@ class TestPhoneBooking:
 
 
 @pytest.mark.django_db
-def test_order_serializer_rejects_overlapping_room_reservation(
+def test_order_serializer_rechecks_availability_after_initial_validation(
     guest_user, sample_hotel, sample_room
 ):
+    """A stale availability check must not allow a second overlapping reservation."""
     from types import SimpleNamespace
+    from rest_framework.exceptions import ValidationError
     from bookings.serializers import OrderCreateSerializer
 
     check_in = date.today() + timedelta(days=30)
     check_out = check_in + timedelta(days=2)
+    request_context = {'request': SimpleNamespace(user=guest_user)}
+
     first = OrderCreateSerializer(
         data={'rooms': [{
             'hotel_id': sample_hotel.id,
@@ -777,11 +781,8 @@ def test_order_serializer_rejects_overlapping_room_reservation(
             'check_out_date': check_out.isoformat(),
             'guests_count': 1,
         }]},
-        context={'request': SimpleNamespace(user=guest_user)},
+        context=request_context,
     )
-    assert first.is_valid(), first.errors
-    first.save()
-
     conflicting = OrderCreateSerializer(
         data={'rooms': [{
             'hotel_id': sample_hotel.id,
@@ -790,8 +791,22 @@ def test_order_serializer_rejects_overlapping_room_reservation(
             'check_out_date': (check_out + timedelta(days=1)).isoformat(),
             'guests_count': 1,
         }]},
-        context={'request': SimpleNamespace(user=guest_user)},
+        context=request_context,
     )
-    assert not conflicting.is_valid()
-    assert 'No available standard rooms' in str(conflicting.errors)
+
+    # Both requests pass the initial availability check before either saves.
+    assert first.is_valid(), first.errors
+    assert conflicting.is_valid(), conflicting.errors
+
+    first.save()
+
+    # The second request must re-check under the room lock during create().
+    with pytest.raises(ValidationError, match='No available standard room'):
+        conflicting.save()
+
+    assert BookingRoom.objects.filter(
+        room=sample_room,
+        check_in_date__lt=check_out,
+        check_out_date__gt=check_in,
+    ).count() == 1
 
