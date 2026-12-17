@@ -391,8 +391,6 @@ const Sidebar = ({ open = true, onClose, variant = 'permanent', collapsed = fals
       <Box sx={{ flex: 1, px: collapsed ? 1 : 2, py: 1, overflowY: 'auto', overflowX: 'hidden' }}>
         <List sx={{ py: 0 }}>
           {filteredMenuItems.map((item) => {
-            const isActive = item.path && isActivePath(item.path);
-
             return (
               <Box key={item.title}>
                 <ListItem disablePadding sx={{ mb: 0.5, display: 'flex', justifyContent: collapsed ? 'center' : 'flex-start' }}>
