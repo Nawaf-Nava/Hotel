@@ -1378,3 +1378,33 @@ def test_hosted_checkout_payment_cannot_be_manually_confirmed(
     assert payment.status == 'pending'
     assert payment.processed_at is None
 
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ('days_before', 'expected_type'),
+    [
+        (15, 'free'),
+        (14, 'partial'),
+        (3, 'partial'),
+        (2, 'full_first_night'),
+        (0, 'full_first_night'),
+        (-1, 'full_booking'),
+    ],
+)
+def test_cancellation_fee_calendar_day_boundaries(
+    sample_booking, days_before, expected_type
+):
+    from datetime import timedelta
+    from django.utils import timezone
+    from payments.models import CancellationFee
+
+    booking = sample_booking
+    booking.check_in_date = timezone.now().date() + timedelta(days=days_before)
+    booking.check_out_date = booking.check_in_date + timedelta(days=2)
+    booking.total_price = Decimal('200.00')
+    booking.save(update_fields=[
+        'check_in_date', 'check_out_date', 'total_price',
+    ])
+
+    result = CancellationFee.calculate_fee(booking)
+    assert result['fee_type'] == expected_type
+
