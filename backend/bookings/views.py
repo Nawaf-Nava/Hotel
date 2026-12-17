@@ -161,9 +161,9 @@ class BookingViewSet(viewsets.ModelViewSet):
         with transaction.atomic():
             # Lock the booking so concurrent cancellation requests cannot both
             # create side effects or race with check-in/payment operations.
-            booking = Booking.objects.select_for_update().select_related(
-                'hotel', 'room'
-            ).get(pk=self.get_object().pk)
+            booking = Booking.objects.select_for_update(of=('self',)).get(
+                pk=self.get_object().pk
+            )
 
             if booking.status in ['cancelled', 'checked_out', 'completed', 'no_show']:
                 return Response(
