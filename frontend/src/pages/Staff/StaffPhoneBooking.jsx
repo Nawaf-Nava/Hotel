@@ -248,7 +248,24 @@ const StaffPhoneBooking = () => {
               {loadingHotels ? <CircularProgress size={24} /> : (
                 <FormControl fullWidth required>
                   <InputLabel>Hotel</InputLabel>
-                  <Select label="Hotel" value={form.hotel_id} onChange={event => update('hotel_id', event.target.value)}>
+                  <Select
+                    label="Hotel"
+                    value={form.hotel_id}
+                    onChange={event => {
+                      update('hotel_id', event.target.value);
+                      setGuestSearch('');
+                      setGuestResults([]);
+                      setSelectedGuest(null);
+                      setForm(current => ({
+                        ...current,
+                        hotel_id: event.target.value,
+                        guest_user_id: '',
+                        full_name: '',
+                        email: '',
+                        phone: '',
+                      }));
+                    }}
+                  >
                     {hotels.map(hotel => <MenuItem key={hotel.id} value={String(hotel.id)}>{hotel.name}</MenuItem>)}
                   </Select>
                 </FormControl>
