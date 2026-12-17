@@ -10,7 +10,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import validate_email
 from django.db import transaction
 from django.utils import timezone
-from django.db.models import Q
+from django.db.models import Q, Exists, OuterRef
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from uuid import uuid4
@@ -681,20 +681,30 @@ class OrderViewSet(viewsets.ModelViewSet):
             raise PermissionDenied('You do not have access to this hotel.')
 
         User = get_user_model()
+        hotel_bookings = Booking.objects.filter(
+            user=OuterRef('pk'),
+            hotel=hotel,
+        )
+        matching_booking_contact = hotel_bookings.filter(
+            Q(booking_guests__full_name__icontains=query) |
+            Q(booking_guests__email__icontains=query) |
+            Q(booking_guests__phone__icontains=query)
+        )
         guests = User.objects.filter(
             role='guest',
             is_active=True,
-            bookings__hotel=hotel,
+        ).annotate(
+            _has_booking_at_hotel=Exists(hotel_bookings),
+        ).filter(
+            _has_booking_at_hotel=True,
         ).filter(
             Q(first_name__icontains=query) |
             Q(last_name__icontains=query) |
             Q(username__icontains=query) |
             Q(email__icontains=query) |
             Q(phone_number__icontains=query) |
-            Q(bookings__booking_guests__full_name__icontains=query) |
-            Q(bookings__booking_guests__email__icontains=query) |
-            Q(bookings__booking_guests__phone__icontains=query)
-        ).distinct().order_by('first_name', 'last_name')[:10]
+            Exists(matching_booking_contact)
+        ).order_by('first_name', 'last_name')[:10]
 
         return Response([
             {
