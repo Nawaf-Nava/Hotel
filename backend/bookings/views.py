@@ -6,6 +6,8 @@ from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.validators import validate_email
 from django.db import transaction
 from django.utils import timezone
 from django.db.models import Q
@@ -585,8 +587,20 @@ class OrderViewSet(viewsets.ModelViewSet):
         primary_guest = request.data.get('primary_guest') or {}
         if not isinstance(primary_guest, dict) or not str(primary_guest.get('full_name', '')).strip():
             return Response({'primary_guest': {'full_name': 'Guest full name is required.'}}, status=status.HTTP_400_BAD_REQUEST)
-        if len(str(primary_guest.get('full_name', '')).strip()) > 200:
+        full_name = str(primary_guest.get('full_name', '')).strip()
+        email = str(primary_guest.get('email', '') or '').strip()
+        phone = str(primary_guest.get('phone', '') or '').strip()
+        if len(full_name) > 200:
             return Response({'primary_guest': {'full_name': 'Must be at most 200 characters.'}}, status=status.HTTP_400_BAD_REQUEST)
+        if len(email) > 254:
+            return Response({'primary_guest': {'email': 'Must be at most 254 characters.'}}, status=status.HTTP_400_BAD_REQUEST)
+        if email:
+            try:
+                validate_email(email)
+            except DjangoValidationError:
+                return Response({'primary_guest': {'email': 'Enter a valid email address.'}}, status=status.HTTP_400_BAD_REQUEST)
+        if len(phone) > 20:
+            return Response({'primary_guest': {'phone': 'Must be at most 20 characters.'}}, status=status.HTTP_400_BAD_REQUEST)
 
         serializer = OrderCreateSerializer(
             data={'rooms': rooms},
@@ -599,9 +613,9 @@ class OrderViewSet(viewsets.ModelViewSet):
                 BookingGuest.objects.create(
                     booking=booking,
                     guest_type='primary',
-                    full_name=str(primary_guest['full_name']).strip(),
-                    email=str(primary_guest.get('email', '') or '').strip(),
-                    phone=str(primary_guest.get('phone', '') or '').strip(),
+                    full_name=full_name,
+                    email=email,
+                    phone=phone,
                 )
                 log_event(
                     request,
