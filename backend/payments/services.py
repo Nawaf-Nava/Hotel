@@ -113,12 +113,9 @@ def reverse_charge_from_booking(
     for invoice in Invoice.objects.filter(id__in=invoice_ids):
         invoice.calculate_totals()
 
-    if reversed_amount > 0:
-        booking.additional_charges = max(
-            Decimal('0'),
-            Decimal(booking.additional_charges or 0) - reversed_amount,
-        )
-        booking.save(update_fields=['additional_charges'])
+    # Charges are represented by BookingServiceCharge and invoice items.
+    # Do not subtract them from additional_charges: that field stores
+    # independent checkout adjustments, not this linked service ledger.
 
     if user is not None:
         log_security_event(
