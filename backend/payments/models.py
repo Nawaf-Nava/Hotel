@@ -419,16 +419,35 @@ class CancellationFee(models.Model):
 
         # For multi-room reservations, the first-night amount is the sum of
         # each reserved room's nightly rate, not an average across the stay.
-        booking_rooms = list(booking.booking_rooms.all())
+        booking_rooms = list(
+            booking.booking_rooms.select_related('room')
+        )
         if booking_rooms:
-            first_night_rate = sum(
-                (
-                    Decimal(room.price_per_night or 0)
-                    for room in booking_rooms
-                    if room.check_in_date <= booking.check_in_date < room.check_out_date
-                ),
-                Decimal('0.00'),
-            )
+            from bookings.pricing import calculate_room_stay_price
+            first_night_rate = Decimal('0.00')
+            for booking_room in booking_rooms:
+                if not (
+                    booking_room.check_in_date
+                    <= booking.check_in_date
+                    < booking_room.check_out_date
+                ):
+                    continue
+                if booking_room.room_id:
+                    try:
+                        first_night_amount, _ = calculate_room_stay_price(
+                            booking_room.room,
+                            booking.check_in_date,
+                            booking.check_in_date + timedelta(days=1),
+                        )
+                    except (TypeError, ValueError):
+                        first_night_amount = Decimal(
+                            booking_room.price_per_night or 0
+                        )
+                else:
+                    first_night_amount = Decimal(
+                        booking_room.price_per_night or 0
+                    )
+                first_night_rate += first_night_amount
         else:
             first_night_rate = None
             try:
