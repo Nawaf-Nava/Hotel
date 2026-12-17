@@ -58,7 +58,6 @@ const Hero = ({ initialCollapsed = false, initialParams = {}, hideBottomNav = fa
   const [searchParams] = useSearchParams();
   const { user, isAuthenticated, logout } = useAuth();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
-  const [isScrolled, setIsScrolled] = useState(false);
   const [isExpanded, setIsExpanded] = useState(!initialCollapsed);
   const [activeField, setActiveField] = useState(null);
 
@@ -97,30 +96,12 @@ const Hero = ({ initialCollapsed = false, initialParams = {}, hideBottomNav = fa
   const dateFieldRef = useRef(null);
   const guestFieldRef = useRef(null);
 
-  // Lock to prevent rapid state changes
-  const isAnimating = useRef(false);
-  const lastStateChange = useRef(Date.now());
-  const ANIMATION_LOCK_MS = 400; // Prevent state changes for 400ms after each change
-
   // Track manual expansion to prevent scroll-based auto-collapse
   const [manuallyExpanded, setManuallyExpanded] = useState(false);
-
-  // Safe state setter that respects animation lock
-  const setExpandedSafe = (value) => {
-    const now = Date.now();
-    if (now - lastStateChange.current < ANIMATION_LOCK_MS) {
-      return; // Ignore if too soon after last change
-    }
-    if (isExpanded !== value) {
-      lastStateChange.current = now;
-      setIsExpanded(value);
-    }
-  };
 
   useEffect(() => {
     const handleScroll = () => {
       const scrollY = window.scrollY;
-      setIsScrolled(scrollY > 10);
 
       // Collapse when scrolled down enough, but respect manual expansion
       if (scrollY > 80 && !manuallyExpanded) {
@@ -141,7 +122,6 @@ const Hero = ({ initialCollapsed = false, initialParams = {}, hideBottomNav = fa
 
   // Handle manual expand (clicking collapsed bar)
   const handleExpandSearch = () => {
-    lastStateChange.current = Date.now();
     setIsExpanded(true);
     setManuallyExpanded(true); // Prevent scroll from auto-collapsing
   };
@@ -281,7 +261,7 @@ const Hero = ({ initialCollapsed = false, initialParams = {}, hideBottomNav = fa
   };
 
   // Handle collapsed bar click - expand and open the relevant field
-  const handleCollapsedFieldClick = (field, event) => {
+  const handleCollapsedFieldClick = (field) => {
     handleExpandSearch();
     // Delay to allow expansion animation before opening popover
     setTimeout(() => {
