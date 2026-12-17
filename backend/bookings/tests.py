@@ -725,6 +725,16 @@ class TestPhoneBooking:
             total_price='150.00',
             status='confirmed',
         )
+        Booking.objects.create(
+            user=guest_user,
+            hotel=sample_hotel,
+            room=sample_room,
+            check_in_date=date.today() + timedelta(days=6),
+            check_out_date=date.today() + timedelta(days=7),
+            guests_count=1,
+            total_price='75.00',
+            status='confirmed',
+        )
         response = staff_client.post(
             reverse('order-phone-booking'),
             {
