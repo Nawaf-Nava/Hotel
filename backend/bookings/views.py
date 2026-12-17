@@ -146,6 +146,34 @@ class BookingViewSet(viewsets.ModelViewSet):
         }
         return fee['fee_amount'], fee_type, descriptions[fee_type]
 
+    @action(detail=True, methods=['get'], url_path='cancellation-quote')
+    def cancellation_quote(self, request, pk=None):
+        """Return the authoritative server-calculated cancellation fee before confirmation."""
+        booking = self.get_object()
+        if booking.status in ['cancelled', 'checked_out', 'completed', 'no_show', 'checked_in']:
+            raise ValidationError({
+                'detail': f'Cancellation is unavailable for booking status: {booking.status}.'
+            })
+
+        from payments.models import CancellationFee
+        fee = CancellationFee.calculate_fee(booking)
+        descriptions = {
+            'free': 'Free cancellation (more than 14 days notice)',
+            'partial': '50% of first-night room charges (3-14 days notice)',
+            'full_first_night': '100% of first-night room charges (less than 72 hours notice)',
+            'full_booking': '100% of the booking value (check-in date has passed)',
+        }
+        return Response({
+            'booking_reference': booking.booking_reference,
+            'fee_type': fee['fee_type'],
+            'fee_amount': str(fee['fee_amount']),
+            'fee_percentage': str(fee['fee_percentage']),
+            'first_night_rate': str(fee['first_night_rate']),
+            'days_before_checkin': fee['days_before_checkin'],
+            'description': descriptions[fee['fee_type']],
+            'calculated_at': fee['cancellation_date'],
+        })
+
     @action(detail=True, methods=['post'])
     def cancel(self, request, pk=None):
         """Cancel a booking atomically and persist its policy fee for accounting."""
