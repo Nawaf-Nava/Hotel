@@ -979,9 +979,13 @@ class BookingServiceChargeViewSet(viewsets.ModelViewSet):
                 total_price=total_price,
                 source_type='staff_addon',
             )
+            charge.source_id = charge.pk
+            charge.save(update_fields=['source_id'])
             _sync_invoice_service_charge(charge)
 
     def perform_update(self, serializer):
+        if serializer.instance.source_type != 'staff_addon':
+            raise ValidationError({'detail': 'Only staff-added service charges can be edited here.'})
         with transaction.atomic():
             booking = Booking.objects.select_for_update().get(
                 pk=serializer.instance.booking_id
@@ -1016,10 +1020,13 @@ class BookingServiceChargeViewSet(viewsets.ModelViewSet):
                 service_name=service.name,
                 unit_price=unit_price,
                 total_price=total_price,
+                source_id=serializer.instance.pk,
             )
             _sync_invoice_service_charge(charge)
 
     def perform_destroy(self, instance):
+        if instance.source_type != 'staff_addon':
+            raise ValidationError({'detail': 'Only staff-added service charges can be deleted here.'})
         with transaction.atomic():
             _sync_invoice_service_charge(instance, delete=True)
             instance.delete()
