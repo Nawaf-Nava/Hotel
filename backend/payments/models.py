@@ -569,3 +569,31 @@ class SavedCard(models.Model):
         ):
             return 'discover'
         return 'unknown'
+
+
+class GatewayEvent(models.Model):
+    """A verified, normalized payment-provider webhook event."""
+
+    provider = models.CharField(max_length=50)
+    event_id = models.CharField(max_length=200)
+    payment = models.ForeignKey(
+        Payment, on_delete=models.PROTECT, related_name='gateway_events'
+    )
+    event_status = models.CharField(max_length=30)
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    currency = models.CharField(max_length=3)
+    transaction_id = models.CharField(max_length=100, blank=True)
+    received_at = models.DateTimeField(auto_now_add=True)
+    processed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-received_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['provider', 'event_id'],
+                name='unique_gateway_provider_event',
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.provider}:{self.event_id} ({self.event_status})"
