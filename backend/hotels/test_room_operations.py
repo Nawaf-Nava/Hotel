@@ -1,6 +1,5 @@
 import pytest
 from datetime import date, timedelta
-from rest_framework.test import APIClient
 from rest_framework.exceptions import ValidationError, PermissionDenied
 
 from bookings.models import Booking
