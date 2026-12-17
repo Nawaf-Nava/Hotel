@@ -989,7 +989,7 @@ def test_later_staff_service_charge_updates_existing_invoice(
     assert charge.total_price == Decimal('20.00')
     assert invoice.subtotal == Decimal('120.00')
     assert invoice.total_amount == Decimal('120.00')
-    assert invoice.status == 'partially_paid' if invoice.amount_paid else 'issued'
+    assert invoice.status == ('partially_paid' if invoice.amount_paid else 'issued')
     line = InvoiceItem.objects.get(
         invoice=invoice, source_type='staff_addon', source_id=charge.id,
     )
