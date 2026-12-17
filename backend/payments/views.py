@@ -1051,18 +1051,35 @@ class BookingServiceChargeViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def available_services(self, request):
-        """Get available ancillary services"""
+        """Return the active service catalogue for one explicitly selected hotel."""
         hotel_id = request.query_params.get('hotel')
+        try:
+            hotel_id = int(hotel_id)
+        except (TypeError, ValueError):
+            raise ValidationError({
+                'hotel': 'A valid hotel ID is required to view its service catalogue.'
+            })
 
-        queryset = AncillaryService.objects.filter(is_active=True)
-        if hotel_id:
-            queryset = queryset.filter(hotel_id=hotel_id)
+        from hotels.models import Hotel
+        hotel = Hotel.objects.filter(pk=hotel_id, is_active=True).first()
+        if hotel is None:
+            return Response(
+                {'detail': 'Hotel not found or inactive.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
 
-        services = queryset.values(
+        user = request.user
+        if is_staff_role(user) and not can_manage_hotel(user, hotel):
+            raise PermissionDenied('You do not have access to this hotel.')
+        if not (is_admin(user) or is_staff_role(user) or getattr(user, 'role', None) == 'guest'):
+            raise PermissionDenied('You cannot view hotel service catalogues.')
+
+        services = AncillaryService.objects.filter(
+            hotel=hotel, is_active=True
+        ).values(
             'id', 'name', 'service_type', 'description',
             'price', 'pricing_type', 'hotel__name'
         )
-
         return Response(list(services))
 
 
