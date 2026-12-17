@@ -854,13 +854,31 @@ class InvoiceViewSet(viewsets.ModelViewSet):
 
         lines = [
             f'Invoice {invoice.invoice_number}',
+            f'Issue date: {invoice.issued_date or invoice.created_at.date()}',
+            f'Due date: {invoice.due_date or "Due on receipt"}',
             f'Hotel: {invoice.hotel_name}',
+            f'Hotel address: {invoice.hotel_address}',
             f'Guest: {invoice.guest_name}',
+            f'Guest email: {invoice.guest_email}',
+            '',
+            'Charges:',
+        ]
+        for item in invoice.items.all():
+            lines.append(
+                f'- {item.description} | Qty: {item.quantity} | '
+                f'Unit: {invoice.currency} {item.unit_price} | '
+                f'Total: {invoice.currency} {item.total_price}'
+            )
+        lines.extend([
+            '',
+            f'Subtotal: {invoice.currency} {invoice.subtotal}',
+            f'Discount: {invoice.currency} {invoice.discount_amount}',
+            f'Tax: {invoice.currency} {invoice.tax_amount}',
             f'Total: {invoice.currency} {invoice.total_amount}',
             f'Amount paid: {invoice.currency} {invoice.amount_paid}',
             f'Balance due: {invoice.currency} {invoice.balance_due}',
             f'Status: {invoice.get_status_display()}',
-        ]
+        ])
         try:
             sent = send_mail(
                 subject=f'Invoice {invoice.invoice_number} - {invoice.hotel_name}',
