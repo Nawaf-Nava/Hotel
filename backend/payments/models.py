@@ -123,7 +123,7 @@ class Payment(models.Model):
             for p in booking.payments.filter(status__in=['completed', 'partially_refunded'])
         )
 
-        if total_paid >= booking.total_price and total_paid > 0:
+        if total_paid >= booking.amount_due and total_paid > 0:
             booking.payment_status = 'paid'
         elif total_paid > 0:
             booking.payment_status = 'partial'
