@@ -1018,3 +1018,72 @@ def test_later_staff_service_charge_updates_existing_invoice(
     assert invoice.total_amount == Decimal('100.00')
     assert not invoice.items.filter(source_type='staff_addon').exists()
 
+@pytest.mark.django_db
+def test_staff_addon_created_before_invoice_stays_linked_after_generation(
+    staff_client, sample_booking
+):
+    from decimal import Decimal
+    from django.urls import reverse
+    from rest_framework import status as http_status
+    from hotels.models import AncillaryService
+    from payments.models import BookingServiceCharge, Invoice, InvoiceItem
+
+    booking = sample_booking
+    service = AncillaryService.objects.create(
+        hotel=booking.hotel,
+        name='Laundry Before Invoice',
+        service_type='laundry',
+        price=Decimal('10.00'),
+        pricing_type='one_time',
+        is_active=True,
+    )
+    created = staff_client.post(
+        reverse('service-charge-list'),
+        {
+            'booking': booking.id,
+            'service': service.id,
+            'quantity': 2,
+            'persons': 1,
+            'days': 1,
+        },
+        format='json',
+    )
+    assert created.status_code == http_status.HTTP_201_CREATED, created.data
+    charge = BookingServiceCharge.objects.get(pk=created.data['id'])
+    assert charge.source_type == 'staff_addon'
+    assert charge.source_id == charge.pk
+
+    generated = staff_client.post(
+        reverse('invoice-generate'),
+        {'booking_id': booking.id},
+        format='json',
+    )
+    assert generated.status_code == http_status.HTTP_201_CREATED, generated.data
+    invoice = Invoice.objects.get(booking=booking)
+    line = InvoiceItem.objects.get(
+        invoice=invoice, source_type='staff_addon', source_id=charge.pk,
+    )
+    assert line.total_price == Decimal('20.00')
+
+    updated = staff_client.patch(
+        reverse('service-charge-detail', args=[charge.pk]),
+        {'quantity': 3},
+        format='json',
+    )
+    assert updated.status_code == http_status.HTTP_200_OK, updated.data
+    invoice.refresh_from_db()
+    assert invoice.items.filter(
+        source_type='staff_addon', source_id=charge.pk,
+    ).count() == 1
+    assert invoice.items.get(
+        source_type='staff_addon', source_id=charge.pk,
+    ).total_price == Decimal('30.00')
+
+    deleted = staff_client.delete(
+        reverse('service-charge-detail', args=[charge.pk])
+    )
+    assert deleted.status_code == http_status.HTTP_204_NO_CONTENT
+    assert not invoice.items.filter(
+        source_type='staff_addon', source_id=charge.pk,
+    ).exists()
+
