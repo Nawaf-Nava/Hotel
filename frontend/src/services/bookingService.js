@@ -74,6 +74,20 @@ const bookingService = {
   },
 
 
+  searchGuests: async (query) => {
+    try {
+      const response = await bookingsApi.get('/orders/guest-search/', {
+        params: { q: query },
+      });
+      return { success: true, data: response.data };
+    } catch (error) {
+      return {
+        success: false,
+        error: error.response?.data || 'Failed to search guest records',
+      };
+    }
+  },
+
   createPhoneBooking: async (bookingData) => {
     try {
       const response = await bookingsApi.post('/orders/phone-booking/', bookingData);
