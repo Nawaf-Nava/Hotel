@@ -1084,3 +1084,96 @@ def test_guest_search_does_not_match_contact_data_from_another_hotel(
     assert response.status_code == status.HTTP_200_OK
     assert not any(item['id'] == guest_user.id for item in response.data)
 
+@pytest.mark.django_db
+def test_checkout_updates_existing_invoice_and_recalculates_payment_status(
+    staff_client, sample_booking
+):
+    from decimal import Decimal
+    from payments.models import Invoice, InvoiceItem, Payment
+
+    booking = sample_booking
+    booking.status = 'checked_in'
+    booking.total_price = Decimal('100.00')
+    booking.subtotal_price = Decimal('100.00')
+    booking.payment_status = 'paid'
+    booking.save(update_fields=[
+        'status', 'total_price', 'subtotal_price', 'payment_status',
+    ])
+    Payment.objects.create(
+        booking=booking,
+        amount=Decimal('100.00'),
+        status='completed',
+    )
+    invoice = Invoice.objects.create(
+        booking=booking,
+        subtotal=Decimal('100.00'),
+        total_amount=Decimal('100.00'),
+        amount_paid=Decimal('100.00'),
+        status='paid',
+        issued_date=date.today(),
+        guest_name='Guest',
+        guest_email='guest@example.com',
+        hotel_name='Test Hotel',
+        hotel_address='Address',
+    )
+
+    response = staff_client.post(
+        reverse('booking-check-out', args=[booking.id]),
+        {'additional_charges': '25.50', 'room_condition': 'clean'},
+        format='json',
+    )
+    assert response.status_code == status.HTTP_200_OK, response.data
+
+    invoice.refresh_from_db()
+    booking.refresh_from_db()
+    assert invoice.subtotal == Decimal('125.50')
+    assert invoice.total_amount == Decimal('125.50')
+    assert invoice.amount_paid == Decimal('100.00')
+    assert invoice.balance_due == Decimal('25.50')
+    assert invoice.status == 'partially_paid'
+    assert InvoiceItem.objects.filter(
+        invoice=invoice,
+        description='Additional checkout charges',
+        total_price=Decimal('25.50'),
+    ).exists()
+    assert booking.amount_due == Decimal('125.50')
+    assert booking.payment_status == 'partial'
+
+
+@pytest.mark.django_db
+def test_no_show_persists_full_fee_and_reconciles_payment_status(
+    staff_client, sample_booking
+):
+    from decimal import Decimal
+    from payments.models import CancellationFee, Payment
+
+    booking = sample_booking
+    booking.check_in_date = date.today()
+    booking.check_out_date = date.today() + timedelta(days=2)
+    booking.total_price = Decimal('200.00')
+    booking.status = 'confirmed'
+    booking.payment_status = 'paid'
+    booking.save(update_fields=[
+        'check_in_date', 'check_out_date', 'total_price',
+        'status', 'payment_status',
+    ])
+    Payment.objects.create(
+        booking=booking,
+        amount=Decimal('200.00'),
+        status='completed',
+    )
+
+    response = staff_client.post(
+        reverse('booking-no-show', args=[booking.id]),
+        {'notes': 'Guest did not arrive'},
+        format='json',
+    )
+    assert response.status_code == status.HTTP_200_OK, response.data
+    booking.refresh_from_db()
+    fee = CancellationFee.objects.get(booking=booking)
+    assert booking.status == 'no_show'
+    assert fee.fee_type == 'full_booking'
+    assert fee.fee_amount == Decimal('200.00')
+    assert booking.amount_due == Decimal('200.00')
+    assert booking.payment_status == 'paid'
+
