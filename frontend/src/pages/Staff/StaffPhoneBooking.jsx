@@ -74,13 +74,17 @@ const StaffPhoneBooking = () => {
 
   const searchExistingGuests = async () => {
     const query = guestSearch.trim();
+    if (!form.hotel_id) {
+      setError('Select a hotel before searching its guest records.');
+      return;
+    }
     if (query.length < 3) {
       setError('Enter at least 3 characters to search guest records.');
       return;
     }
     setSearchingGuests(true);
     setError('');
-    const response = await bookingService.searchGuests(query);
+    const response = await bookingService.searchGuests(query, form.hotel_id);
     setSearchingGuests(false);
     if (response.success) {
       setGuestResults(Array.isArray(response.data) ? response.data : []);
