@@ -261,6 +261,7 @@ class TestBookingValidation:
         assert invoice.subtotal == Decimal('250.00')
         assert invoice.total_amount == Decimal('250.00')
         assert invoice.amount_paid == Decimal('50.00')
+        assert invoice.status == 'partially_paid'
         assert InvoiceItem.objects.filter(
             invoice=invoice, item_type='cancellation_fee',
             total_price=Decimal('50.00'),
