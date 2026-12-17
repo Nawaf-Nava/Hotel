@@ -48,6 +48,7 @@ import ManagerStaffManagement from './pages/Manager/ManagerStaffManagement';
 
 // Staff pages
 import RoomManagement from './pages/Staff/RoomManagement';
+import StaffPhoneBooking from './pages/Staff/StaffPhoneBooking';
 
 // Guest pages
 import BrowseRooms from './pages/guest/BrowseRooms';
@@ -327,6 +328,16 @@ function App() {
                 element={
                   <ProtectedRoute allowedRoles={['admin', 'manager', 'staff']}>
                     <BookingDetail />
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Staff phone reservations */}
+              <Route
+                path="/staff/phone-booking"
+                element={
+                  <ProtectedRoute allowedRoles={['admin', 'manager', 'staff']}>
+                    <StaffPhoneBooking />
                   </ProtectedRoute>
                 }
               />
