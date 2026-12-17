@@ -12,6 +12,7 @@ import {
   Dialog,
   DialogContent,
   DialogActions,
+  DialogTitle,
   TextField,
   Table,
   TableBody,
@@ -54,6 +55,7 @@ import {
 } from '@mui/icons-material';
 import { bookingService, paymentService } from '../../services';
 import { useNotification } from '../../hooks/useNotification';
+import { useAuth } from '../../context/AuthContext';
 import LoadingSpinner from '../../components/loading/LoadingSpinner';
 import CheckInModal from '../../components/bookings/CheckInModal';
 
@@ -135,9 +137,17 @@ const BookingDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { showSuccess, showError } = useNotification();
+  const { user } = useAuth();
   const [booking, setBooking] = useState(null);
   const [invoice, setInvoice] = useState(null);
+  const [payments, setPayments] = useState([]);
   const [invoiceLoading, setInvoiceLoading] = useState(false);
+  const [paymentActionId, setPaymentActionId] = useState(null);
+  const [refundDialog, setRefundDialog] = useState(false);
+  const [refundTarget, setRefundTarget] = useState(null);
+  const [refundAmount, setRefundAmount] = useState('');
+  const [refundReason, setRefundReason] = useState('');
+  const [refundLoading, setRefundLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [checkInModalOpen, setCheckInModalOpen] = useState(false);
   const [checkOutDialog, setCheckOutDialog] = useState(false);
@@ -163,6 +173,13 @@ const BookingDetail = () => {
           ? invoiceResult.data
           : invoiceResult.data?.results || [];
         setInvoice(rows[0] || null);
+      }
+      const paymentResult = await paymentService.getByBooking(id);
+      if (paymentResult.success) {
+        const rows = Array.isArray(paymentResult.data)
+          ? paymentResult.data
+          : paymentResult.data?.results || [];
+        setPayments(rows);
       }
     } else {
       showError('Failed to fetch booking details');
@@ -196,6 +213,47 @@ const BookingDetail = () => {
       showError(result.error?.detail || result.error?.error || result.error?.message || 'Failed to send invoice email');
     }
     setInvoiceLoading(false);
+  };
+
+  const handleConfirmPayment = async (payment) => {
+    setPaymentActionId(payment.id);
+    const result = await paymentService.process(payment.id);
+    setPaymentActionId(null);
+    if (result.success) {
+      showSuccess('Manual payment receipt confirmed and recorded.');
+      await fetchBooking();
+    } else {
+      showError(result.error?.detail || result.error?.error || result.error?.message || 'Unable to confirm payment.');
+    }
+  };
+
+  const openRefundDialog = (payment) => {
+    const remaining = Math.max(
+      0,
+      Number(payment.amount || 0) - Number(payment.refund_amount || 0),
+    );
+    setRefundTarget(payment);
+    setRefundAmount(remaining.toFixed(2));
+    setRefundReason('');
+    setRefundDialog(true);
+  };
+
+  const handleRefund = async () => {
+    if (!refundTarget) return;
+    setRefundLoading(true);
+    const result = await paymentService.refund(refundTarget.id, {
+      amount: refundAmount,
+      reason: refundReason,
+    });
+    setRefundLoading(false);
+    if (result.success) {
+      showSuccess('Refund recorded. This does not send funds through an external gateway.');
+      setRefundDialog(false);
+      setRefundTarget(null);
+      await fetchBooking();
+    } else {
+      showError(result.error?.detail || result.error?.error || result.error?.message || 'Unable to record refund.');
+    }
   };
 
   const handleCheckInSuccess = (data) => {
@@ -612,6 +670,69 @@ const BookingDetail = () => {
                     </Typography>
                   </Box>
 
+                  {payments.length > 0 && (
+                    <>
+                      <Divider sx={{ my: 1.5 }} />
+                      <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1 }}>
+                        Payment history
+                      </Typography>
+                      {payments.map(payment => {
+                        const remaining = Math.max(
+                          0,
+                          Number(payment.amount || 0) - Number(payment.refund_amount || 0),
+                        );
+                        const canRefund = ['admin', 'manager'].includes(user?.role)
+                          && ['completed', 'partially_refunded'].includes(payment.status)
+                          && remaining > 0;
+                        return (
+                          <Box
+                            key={payment.id}
+                            sx={{ py: 1.5, borderBottom: '1px solid', borderColor: 'divider' }}
+                          >
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, alignItems: 'center' }}>
+                              <Typography variant="body2" fontWeight={600}>
+                                {payment.payment_reference}
+                              </Typography>
+                              <Chip
+                                size="small"
+                                label={String(payment.status || 'pending').replaceAll('_', ' ')}
+                                color={payment.status === 'completed' ? 'success' : payment.status === 'failed' ? 'error' : 'warning'}
+                              />
+                            </Box>
+                            <Typography variant="body2" sx={{ mt: 0.5 }}>
+                              {payment.currency || 'GBP'} {Number(payment.amount || 0).toFixed(2)}
+                              {Number(payment.refund_amount || 0) > 0
+                                ? ` · refunded ${payment.currency || 'GBP'} ${Number(payment.refund_amount).toFixed(2)}`
+                                : ''}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {payment.created_at ? new Date(payment.created_at).toLocaleString() : ''}
+                            </Typography>
+                            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
+                              {payment.status === 'pending' && (
+                                <Button
+                                  size="small"
+                                  variant="outlined"
+                                  disabled={paymentActionId === payment.id}
+                                  onClick={() => handleConfirmPayment(payment)}
+                                >
+                                  {paymentActionId === payment.id ? 'Recording…' : 'Confirm manual receipt'}
+                                </Button>
+                              )}
+                              {canRefund && (
+                                <Button size="small" color="warning" variant="outlined" onClick={() => openRefundDialog(payment)}>
+                                  Record refund
+                                </Button>
+                              )}
+                            </Box>
+                          </Box>
+                        );
+                      })}
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+                        Manual confirmation records funds received outside this application. Refund recording does not transfer money through a payment gateway.
+                      </Typography>
+                    </>
+                  )}
                   {invoice && (
                     <>
                       <Divider sx={{ my: 1.5 }} />
@@ -1279,6 +1400,45 @@ const BookingDetail = () => {
               }}
             >
               {cancelLoading ? <CircularProgress size={22} sx={{ color: 'white' }} /> : 'Cancel Booking'}
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        <Dialog open={refundDialog} onClose={() => !refundLoading && setRefundDialog(false)} maxWidth="sm" fullWidth>
+          <DialogTitle>Record payment refund</DialogTitle>
+          <DialogContent>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              This records a manager-approved refund in the hotel ledger. It does not send funds to a card, wallet, or bank account.
+            </Typography>
+            <TextField
+              fullWidth
+              type="number"
+              label="Refund amount"
+              value={refundAmount}
+              onChange={event => setRefundAmount(event.target.value)}
+              inputProps={{ min: 0.01, max: refundTarget ? Number(refundTarget.amount || 0) - Number(refundTarget.refund_amount || 0) : undefined, step: 0.01 }}
+              sx={{ mb: 2 }}
+              required
+            />
+            <TextField
+              fullWidth
+              multiline
+              minRows={2}
+              label="Reason"
+              value={refundReason}
+              onChange={event => setRefundReason(event.target.value)}
+              inputProps={{ maxLength: 2000 }}
+            />
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setRefundDialog(false)} disabled={refundLoading}>Cancel</Button>
+            <Button
+              variant="contained"
+              color="warning"
+              onClick={handleRefund}
+              disabled={refundLoading || !refundAmount || Number(refundAmount) <= 0 || Number(refundAmount) > (refundTarget ? Number(refundTarget.amount || 0) - Number(refundTarget.refund_amount || 0) : 0)}
+            >
+              {refundLoading ? <CircularProgress size={18} /> : 'Record refund'}
             </Button>
           </DialogActions>
         </Dialog>
