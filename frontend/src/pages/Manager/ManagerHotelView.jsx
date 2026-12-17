@@ -57,7 +57,6 @@ import {
   Category as CategoryIcon,
 } from '@mui/icons-material';
 import hotelService from '../../services/hotelService';
-import { useNotification } from '../../hooks/useNotification';
 import { useAuth } from '../../context/AuthContext';
 
 // Tab Panel Component
@@ -147,7 +146,7 @@ const ManagerHotelView = () => {
       } else {
         setError('Failed to fetch hotel details');
       }
-    } catch (err) {
+    } catch {
       setError('An error occurred while fetching hotel details');
     }
     if (!withTransition) {
@@ -443,7 +442,7 @@ const StatCard = ({ title, value, color }) => (
 );
 
 // ============== Rooms Tab ==============
-const RoomsTab = ({ hotel, onRefresh }) => {
+const RoomsTab = ({ hotel }) => {
   const [rooms, setRooms] = useState([]);
   const [roomViews, setRoomViews] = useState([]);
   const [loading, setLoading] = useState(true);
