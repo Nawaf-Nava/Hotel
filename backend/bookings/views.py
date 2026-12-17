@@ -199,18 +199,37 @@ class BookingViewSet(viewsets.ModelViewSet):
             invoice = Invoice.objects.select_for_update().filter(
                 booking=booking
             ).exclude(status='cancelled').order_by('-created_at', '-id').first()
-            if invoice and fee.fee_amount > 0:
-                InvoiceItem.objects.create(
+            if invoice:
+                # Reverse the original reservation lines. Post-booking services
+                # remain payable, while the cancellation fee replaces the
+                # cancelled room and booking-selection charges.
+                InvoiceItem.objects.filter(
                     invoice=invoice,
-                    item_type='cancellation_fee',
-                    description=f'Cancellation Fee ({fee.get_fee_type_display()})',
-                    quantity=1,
-                    unit_price=fee.fee_amount,
-                    total_price=fee.fee_amount,
-                    date=fee.cancellation_date.date(),
-                )
-                invoice.subtotal += fee.fee_amount
-                invoice.total_amount += fee.fee_amount
+                    item_type='room_charge',
+                ).delete()
+                InvoiceItem.objects.filter(
+                    invoice=invoice,
+                    source_type='booking_selection',
+                ).delete()
+                if fee.fee_amount > 0:
+                    InvoiceItem.objects.create(
+                        invoice=invoice,
+                        item_type='cancellation_fee',
+                        description=f'Cancellation Fee ({fee.get_fee_type_display()})',
+                        quantity=1,
+                        unit_price=fee.fee_amount,
+                        total_price=fee.fee_amount,
+                        date=fee.cancellation_date.date(),
+                    )
+                from django.db.models import Sum
+                remaining_subtotal = invoice.items.aggregate(
+                    total=Sum('total_price')
+                )['total'] or Decimal('0.00')
+                invoice.subtotal = remaining_subtotal
+                # The booking promotion applied to the cancelled stay must
+                # not discount a cancellation fee or unrelated add-on charges.
+                invoice.discount_amount = Decimal('0.00')
+                invoice.total_amount = remaining_subtotal + invoice.tax_amount
                 if invoice.amount_paid >= invoice.total_amount and invoice.total_amount > 0:
                     invoice.status = 'paid'
                 elif invoice.amount_paid > 0:
@@ -220,7 +239,8 @@ class BookingViewSet(viewsets.ModelViewSet):
                 else:
                     invoice.status = 'draft'
                 invoice.save(update_fields=[
-                    'subtotal', 'total_amount', 'status', 'updated_at',
+                    'subtotal', 'discount_amount', 'total_amount',
+                    'status', 'updated_at',
                 ])
 
             if booking.room_id:
