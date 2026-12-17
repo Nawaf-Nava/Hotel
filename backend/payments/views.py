@@ -776,14 +776,19 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                 'service_request': 'extra_service',
             }
             service_charges = BookingServiceCharge.objects.filter(booking=booking)
-            if not include_service_charges:
-                # Keep only services selected during an active booking when
-                # later add-ons were explicitly excluded.
+            if booking.status in ['cancelled', 'no_show']:
+                # Reservation-selected services are reversed with the stay.
+                # Only separately consumed services remain billable, unless
+                # the caller explicitly excluded service charges altogether.
+                service_charges = (
+                    service_charges.exclude(source_type='booking_selection')
+                    if include_service_charges
+                    else service_charges.none()
+                )
+            elif not include_service_charges:
+                # For active stays, preserve booking-selected services while
+                # excluding later add-ons when requested.
                 service_charges = service_charges.filter(source_type='booking_selection')
-            elif booking.status in ['cancelled', 'no_show']:
-                # Reservation-selected services are reversed with the stay;
-                # only separately consumed post-booking services remain due.
-                service_charges = service_charges.exclude(source_type='booking_selection')
             for charge in service_charges:
                     InvoiceItem.objects.create(
                         invoice=invoice,
