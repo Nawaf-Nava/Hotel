@@ -2,6 +2,8 @@
 # -> Ismail Wasiu Abdul Samad, UWE ID: 24050765
 
 from rest_framework import viewsets, status
+from rest_framework.views import APIView
+from rest_framework.permissions import AllowAny
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
@@ -14,7 +16,8 @@ from django.utils.dateparse import parse_date
 from decimal import Decimal, InvalidOperation
 import uuid
 
-from .models import Payment, Invoice, InvoiceItem, BookingServiceCharge, CancellationFee, SavedCard
+from .models import Payment, Invoice, InvoiceItem, BookingServiceCharge, CancellationFee, SavedCard, GatewayEvent
+from .gateways import GatewayNotConfigured, GatewayConfigurationError, get_payment_gateway, get_webhook_gateway
 from .serializers import (
     PaymentSerializer, InvoiceSerializer, InvoiceItemSerializer,
     BookingServiceChargeSerializer, CancellationFeeSerializer,
@@ -178,6 +181,74 @@ class PaymentViewSet(viewsets.ModelViewSet):
             status=status.HTTP_201_CREATED,
             headers=self.get_success_headers(response_data),
         )
+
+    @action(detail=True, methods=['post'])
+    def checkout(self, request, pk=None):
+        """Create a hosted checkout session through the configured provider."""
+        payment = self.get_object()
+        if payment.status != 'pending':
+            raise ValidationError({'payment': 'Only pending payments can start checkout.'})
+
+        success_url = getattr(settings, 'PAYMENT_SUCCESS_URL', '')
+        cancel_url = getattr(settings, 'PAYMENT_CANCEL_URL', '')
+        if not success_url or not cancel_url:
+            return Response(
+                {'detail': 'Hosted checkout return URLs are not configured.'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        try:
+            gateway = get_payment_gateway()
+            session = gateway.create_checkout_session(
+                payment=payment,
+                success_url=success_url,
+                cancel_url=cancel_url,
+                idempotency_key=payment.payment_reference,
+            )
+        except GatewayNotConfigured as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        except GatewayConfigurationError:
+            return Response(
+                {'detail': 'The configured payment provider is invalid.'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except Exception:
+            # Provider errors must not leak credentials, signatures, or raw responses.
+            return Response(
+                {'detail': 'The payment provider could not create a checkout session.'},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+
+        from urllib.parse import urlsplit
+        checkout_url = getattr(session, 'checkout_url', '')
+        session_id = getattr(session, 'provider_session_id', '')
+        parsed_url = urlsplit(checkout_url)
+        if (
+            not session_id
+            or len(session_id) > 200
+            or parsed_url.scheme != 'https'
+            or not parsed_url.netloc
+        ):
+            return Response(
+                {'detail': 'The payment provider returned an invalid checkout session.'},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+
+        with transaction.atomic():
+            locked_payment = Payment.objects.select_for_update().get(pk=payment.pk)
+            if locked_payment.status != 'pending':
+                raise ValidationError({'payment': 'Payment is no longer pending.'})
+            locked_payment.gateway_response = {
+                'provider': getattr(gateway, 'provider_name', ''),
+                'checkout_session_id': session_id,
+            }
+            locked_payment.save(update_fields=['gateway_response', 'updated_at'])
+
+        return Response({
+            'payment_reference': payment.payment_reference,
+            'checkout_url': checkout_url,
+            'expires_at': getattr(session, 'expires_at', None),
+        }, status=status.HTTP_200_OK)
 
     def update(self, request, *args, **kwargs):
         if not is_admin(request.user):
@@ -885,3 +956,173 @@ class SavedCardViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_404_NOT_FOUND
             )
         return Response(SavedCardSerializer(card).data)
+
+
+
+class GatewayWebhookView(APIView):
+    """Receive provider callbacks; payment settlement requires a verified event."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request, provider):
+        try:
+            gateway = get_webhook_gateway(provider)
+            event = gateway.verify_webhook(
+                headers=request.headers,
+                raw_body=request.body,
+            )
+        except GatewayNotConfigured:
+            return Response(
+                {'detail': 'Payment provider is not configured.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        except GatewayConfigurationError:
+            return Response(
+                {'detail': 'Payment provider configuration is invalid.'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except Exception:
+            return Response(
+                {'detail': 'Webhook signature verification failed.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        from decimal import Decimal, InvalidOperation
+        from django.db import IntegrityError
+        from django.utils import timezone
+
+        try:
+            event_amount = Decimal(str(event.amount))
+            if not event_amount.is_finite() or event_amount <= 0:
+                raise InvalidOperation
+        except (InvalidOperation, TypeError, ValueError):
+            return Response({'detail': 'Invalid webhook amount.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        event_id = str(getattr(event, 'event_id', '')).strip()
+        payment_reference = str(getattr(event, 'payment_reference', '')).strip()
+        event_status = str(getattr(event, 'status', '')).strip().lower()
+        currency = str(getattr(event, 'currency', '')).strip().upper()
+        transaction_id = str(getattr(event, 'transaction_id', '') or '').strip()
+        successful_statuses = {'success', 'succeeded', 'completed', 'paid'}
+        failed_statuses = {'failed', 'declined', 'cancelled', 'canceled'}
+
+        if (
+            not event_id or len(event_id) > 200
+            or not payment_reference
+            or event_status not in successful_statuses | failed_statuses
+            or len(currency) != 3 or not currency.isalpha()
+            or len(transaction_id) > 100
+        ):
+            return Response({'detail': 'Invalid normalized webhook event.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            try:
+                payment = Payment.objects.select_for_update().get(
+                    payment_reference=payment_reference
+                )
+            except Payment.DoesNotExist:
+                return Response({'detail': 'Payment reference was not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+            try:
+                with transaction.atomic():
+                    gateway_event = GatewayEvent.objects.create(
+                        provider=provider,
+                        event_id=event_id,
+                        payment=payment,
+                        event_status=event_status,
+                        amount=event_amount,
+                        currency=currency,
+                        transaction_id=transaction_id,
+                    )
+            except IntegrityError:
+                return Response({'detail': 'Webhook event already processed.'}, status=status.HTTP_200_OK)
+
+            if payment.status != 'pending':
+                gateway_event.processed_at = timezone.now()
+                gateway_event.save(update_fields=['processed_at'])
+                return Response(
+                    {'detail': 'Payment was already settled or is no longer pending.'},
+                    status=status.HTTP_200_OK,
+                )
+
+            if event_amount != payment.amount or currency != payment.currency.upper():
+                return Response(
+                    {'detail': 'Webhook amount or currency does not match the payment.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            booking = Booking.objects.select_for_update().get(pk=payment.booking_id)
+            if event_status in failed_statuses:
+                payment.status = 'failed'
+                payment.gateway_response = {'provider': provider, 'event_id': event_id}
+                payment.save(update_fields=['status', 'gateway_response', 'updated_at'])
+                gateway_event.processed_at = timezone.now()
+                gateway_event.save(update_fields=['processed_at'])
+                return Response({'detail': 'Payment failure recorded.'}, status=status.HTTP_200_OK)
+
+            total_paid = sum(
+                (item.amount - item.refund_amount)
+                for item in booking.payments.filter(
+                    status__in=['completed', 'partially_refunded']
+                )
+            )
+            outstanding = max(
+                Decimal('0.00'),
+                (booking.total_price or Decimal('0.00')) - total_paid,
+            )
+            if event_amount > outstanding:
+                return Response(
+                    {'detail': 'Verified payment exceeds the outstanding booking balance.'},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            invoice = None
+            if payment.invoice_id:
+                invoice = Invoice.objects.select_for_update().get(pk=payment.invoice_id)
+            else:
+                open_invoices = [
+                    item for item in Invoice.objects.select_for_update().filter(
+                        booking=booking
+                    ).exclude(status='cancelled')
+                    if item.balance_due > 0
+                ]
+                if len(open_invoices) > 1:
+                    return Response(
+                        {'detail': 'Payment must be allocated to one invoice before settlement.'},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+                if open_invoices:
+                    invoice = open_invoices[0]
+                    payment.invoice = invoice
+
+            if invoice is not None:
+                if invoice.status == 'cancelled' or event_amount > invoice.balance_due:
+                    return Response(
+                        {'detail': 'Payment invoice is no longer payable for this amount.'},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+
+            payment.transaction_id = transaction_id
+            payment.gateway_response = {'provider': provider, 'event_id': event_id}
+            payment.process_payment()
+            if invoice is not None:
+                invoice.mark_paid(event_amount)
+
+            gateway_event.processed_at = timezone.now()
+            gateway_event.save(update_fields=['processed_at'])
+            log_event(
+                request,
+                action='payment_gateway_settled',
+                target=payment,
+                hotel=booking.hotel,
+                description=f'Payment {payment.payment_reference} settled by verified provider event.',
+                metadata={
+                    'provider': provider,
+                    'event_id': event_id,
+                    'amount': str(event_amount),
+                    'currency': currency,
+                },
+            )
+
+        return Response({'detail': 'Verified payment event processed.'}, status=status.HTTP_200_OK)
