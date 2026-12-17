@@ -24,7 +24,7 @@ from core.signals import booking_created, booking_cancelled, booking_checked_in,
 from core.permissions import (
     is_admin, is_manager, is_staff_role, can_manage_hotel, accessible_hotels,
 )
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from core.audit import log_event
 
 
