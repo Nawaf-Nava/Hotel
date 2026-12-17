@@ -47,3 +47,32 @@ Using hosted checkout can reduce the card-data scope handled by this application
 It does not, by itself, establish PCI DSS compliance. The selected provider's
 integration requirements and the merchant's applicable PCI DSS obligations must
 be reviewed before any real deployment.
+
+
+## Implemented API flow
+
+- An authenticated guest or authorized hotel user can request
+  `POST /api/payments/payments/{id}/checkout/`. The server creates a hosted
+  checkout session through the configured adapter and returns its HTTPS URL.
+- Providers send callbacks to
+  `POST /api/payments/webhooks/{provider}/`. The adapter must verify the raw
+  request signature before returning a normalized event.
+- Verified events are persisted in `GatewayEvent`. A database uniqueness
+  constraint on provider plus event ID prevents replayed callbacks from
+  settling the same payment more than once.
+- Successful events must match the payment reference, exact amount and
+  currency, and the remaining booking/invoice balance before settlement.
+- Checkout stays unavailable when no adapter and return URLs are configured.
+  No provider is enabled by default.
+
+## Deployment configuration
+
+The application reads these server-side settings from its environment:
+
+- `PAYMENT_GATEWAY_CLASS`: dotted Python path to the checkout adapter.
+- `PAYMENT_GATEWAY_PROVIDERS_JSON`: JSON object mapping provider keys to
+  adapter class paths for webhook verification.
+- `PAYMENT_SUCCESS_URL` and `PAYMENT_CANCEL_URL`: trusted HTTPS return URLs.
+
+Do not place provider secrets in these settings unless the adapter specifically
+reads them from a dedicated secret variable. Never commit credentials.
