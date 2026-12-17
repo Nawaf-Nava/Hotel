@@ -249,7 +249,8 @@ class TestServiceRequestLifecycle:
         assert req.total_price == Decimal('20.00')
 
         sample_booking.refresh_from_db()
-        assert sample_booking.additional_charges == Decimal('20.00')
+        assert sample_booking.additional_charges == Decimal('0.00')
+        assert sample_booking.amount_due == sample_booking.total_price + Decimal('20.00')
         assert BookingServiceCharge.objects.filter(
             booking=sample_booking, source_type='service_request', source_id=req.id
         ).exists()
@@ -427,7 +428,8 @@ class TestServiceChargeValidation:
         )
         assert second.status_code == status.HTTP_400_BAD_REQUEST
         sample_booking.refresh_from_db()
-        assert sample_booking.additional_charges == Decimal('10.00')
+        assert sample_booking.additional_charges == Decimal('0.00')
+        assert sample_booking.amount_due == sample_booking.total_price + Decimal('10.00')
         assert BookingServiceCharge.objects.filter(source_id=req.id).count() == 1
 
     def test_completion_rolls_back_when_booking_inactive_or_hotel_mismatch(
