@@ -1050,10 +1050,6 @@ const GalleryTab = ({ hotel }) => {
     setAssignDialogOpen(false);
   };
 
-  const getUnassignedRooms = () => {
-    return rooms.filter(room => !room.gallery || room.gallery === selectedGallery?.id);
-  };
-
   const openImageDialog = (gallery) => {
     setSelectedGalleryForImages(gallery);
     setImageDialogOpen(true);
