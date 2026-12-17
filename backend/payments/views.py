@@ -103,13 +103,19 @@ def _sync_invoice_service_charge(charge, delete=False):
 
     # Apply only the changed line amount so legacy invoices that predate
     # itemization retain their existing balance rather than being reset.
-    invoice.subtotal = max(
+    updated_subtotal = max(
         Decimal('0.00'),
         Decimal(invoice.subtotal) + delta,
     )
-    invoice.total_amount = (
-        invoice.subtotal + invoice.tax_amount - invoice.discount_amount
+    updated_total = (
+        updated_subtotal + invoice.tax_amount - invoice.discount_amount
     )
+    if Decimal(invoice.amount_paid) > updated_total:
+        raise ValidationError({
+            'invoice': 'This change would reduce the invoice below the amount already paid. Record the required refund or credit adjustment first.'
+        })
+    invoice.subtotal = updated_subtotal
+    invoice.total_amount = updated_total
     if invoice.amount_paid >= invoice.total_amount and invoice.total_amount > 0:
         invoice.status = 'paid'
     elif invoice.amount_paid > 0:
