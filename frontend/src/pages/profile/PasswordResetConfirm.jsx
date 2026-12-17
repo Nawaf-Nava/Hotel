@@ -54,7 +54,7 @@ const PasswordResetConfirm = () => {
           // This handles backend errors like invalid/expired token or password validation
           setServerError(response.error || 'Password reset failed. Please try again.');
         }
-      } catch (error) {
+      } catch {
         setServerError('An unexpected network error occurred.');
       } finally {
         setSubmitting(false);
