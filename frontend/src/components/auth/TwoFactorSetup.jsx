@@ -122,9 +122,9 @@ these codes to log in. After using a code, it becomes invalid.
     URL.revokeObjectURL(url);
   };
 
-  const SectionHeader = ({ icon: Icon, title }) => (
+  const SectionHeader = ({ icon, title }) => (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 1.5 }}>
-      <Icon sx={{ fontSize: 16, color: 'primary.main' }} />
+      <Box component={icon} sx={{ fontSize: 16, color: 'primary.main' }} />
       <Typography variant="caption" fontWeight={600} color="text.secondary" sx={{ textTransform: 'uppercase', letterSpacing: '0.5px' }}>
         {title}
       </Typography>
