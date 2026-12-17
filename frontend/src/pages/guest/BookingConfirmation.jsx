@@ -76,7 +76,7 @@ const ANCILLARY_SERVICES = [
 const CANCELLATION_POLICY = [
   { period: 'More than 14 days before check-in', fee: 'Free cancellation' },
   { period: '3-14 days before check-in', fee: '50% of first night' },
-  { period: 'Less than 72 hours before check-in', fee: '100% of first night' },
+  { period: 'Within 3 calendar days before check-in', fee: '100% of first night' },
   { period: 'No-show', fee: '100% of entire booking' },
 ];
 
