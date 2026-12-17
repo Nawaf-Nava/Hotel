@@ -616,60 +616,62 @@ class BookingViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def no_show(self, request, pk=None):
-        """
-        Mark a booking as no-show.
-        Staff can mark a booking as no-show if:
-        - The current date is on or after the check-in date
-        - The booking status is 'confirmed'
-        """
+        """Mark a booking as no-show and persist its full-booking fee atomically."""
         booking = self.get_object()
         self._require_staff(request, booking)
 
-        # Check if booking can be marked as no-show
-        if booking.status != 'confirmed':
-            return Response(
-                {'detail': f'Cannot mark as no-show a booking with status: {booking.status}'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        # Check if current date is on or after check-in date
-        today = timezone.now().date()
-        if today < booking.check_in_date:
-            return Response(
-                {'detail': 'Cannot mark as no-show before the check-in date'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        # Get notes from request
         notes = request.data.get('notes', '')
+        if not isinstance(notes, str) or len(notes) > 2000:
+            raise ValidationError({
+                'notes': 'No-show notes must be text of at most 2000 characters.'
+            })
 
-        # Update booking status to no_show
-        booking.status = 'no_show'
-        booking.no_show_at = timezone.now()
-        booking.no_show_by = request.user
-        booking.no_show_notes = notes
-        booking.save()
+        from payments.models import CancellationFee, sync_booking_payment_status
+        with transaction.atomic():
+            booking = Booking.objects.select_for_update(of=('self',)).get(
+                pk=booking.pk
+            )
+            if not can_manage_hotel(request.user, booking.hotel):
+                raise PermissionDenied('You do not have access to this hotel.')
+            if booking.status != 'confirmed':
+                return Response(
+                    {'detail': f'Cannot mark as no-show a booking with status: {booking.status}'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
 
-        # Persist no-show cancellation fee (100% of booking value)
-        try:
-            from payments.models import CancellationFee
-            if not CancellationFee.objects.filter(booking=booking).exists():
-                CancellationFee.create_for_booking(booking, is_no_show=True)
-        except Exception:
-            pass
+            if timezone.now().date() < booking.check_in_date:
+                return Response(
+                    {'detail': 'Cannot mark as no-show before the check-in date'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
 
-        log_event(
-            request,
-            action='booking_no_show',
-            target=booking,
-            hotel=booking.hotel,
-            description=f'Booking {booking.booking_reference} marked as no-show',
-            severity='warning',
-        )
-        # Release the room if one was pre-assigned
-        if booking.room:
-            booking.room.status = 'available'
-            booking.room.save()
+            booking.status = 'no_show'
+            booking.no_show_at = timezone.now()
+            booking.no_show_by = request.user
+            booking.no_show_notes = notes
+            booking.save(update_fields=[
+                'status', 'no_show_at', 'no_show_by', 'no_show_notes',
+                'updated_at',
+            ])
+
+            fee = CancellationFee.create_for_booking(
+                booking, is_no_show=True
+            )
+            sync_booking_payment_status(booking)
+
+            if booking.room_id:
+                from hotels.models import Room
+                Room.objects.filter(pk=booking.room_id).update(status='available')
+
+            log_event(
+                request,
+                action='booking_no_show',
+                target=booking,
+                hotel=booking.hotel,
+                description=f'Booking {booking.booking_reference} marked as no-show',
+                severity='warning',
+                metadata={'no_show_fee': str(fee.fee_amount)},
+            )
 
         return Response({
             'success': True,
@@ -677,6 +679,8 @@ class BookingViewSet(viewsets.ModelViewSet):
             'booking_reference': booking.booking_reference,
             'no_show_at': booking.no_show_at,
             'marked_by': request.user.get_full_name() or request.user.username,
+            'no_show_fee': str(fee.fee_amount),
+            'amount_due': str(booking.amount_due),
         })
 
 
