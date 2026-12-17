@@ -81,6 +81,19 @@ const statusConfig = {
   },
 };
 
+const canTransitionRoom = (room, nextStatus, role) => {
+  const transitions = {
+    available: ['cleaning', 'out_of_service'],
+    cleaning: ['available', 'out_of_service'],
+    out_of_service: ['cleaning'],
+    occupied: [],
+  };
+  if (!transitions[room.status]?.includes(nextStatus)) return false;
+  if ((room.status === 'out_of_service' || nextStatus === 'out_of_service')
+      && !['manager', 'admin'].includes(role)) return false;
+  return true;
+};
+
 const RoomManagement = () => {
   const { showSuccess, showError } = useNotification();
   const { user } = useAuth();
@@ -275,42 +288,27 @@ const RoomManagement = () => {
               disabled={isUpdating}
               fullWidth
             >
-              <Tooltip title="Mark as Available">
-                <Button
-                  color="success"
-                  onClick={() => handleStatusChange(room.id, 'available')}
-                  variant={room.status === 'available' ? 'contained' : 'outlined'}
-                  sx={room.status === 'available' ? {
-                    '&:hover': { bgcolor: 'success.dark' },
-                  } : {}}
-                >
-                  {isUpdating ? <CircularProgress size={16} /> : <CheckCircle fontSize="small" />}
-                </Button>
-              </Tooltip>
-              <Tooltip title="Mark as Cleaning">
-                <Button
-                  color="info"
-                  onClick={() => handleStatusChange(room.id, 'cleaning')}
-                  variant={room.status === 'cleaning' ? 'contained' : 'outlined'}
-                  sx={room.status === 'cleaning' ? {
-                    '&:hover': { bgcolor: 'info.dark' },
-                  } : {}}
-                >
-                  <CleaningServices fontSize="small" />
-                </Button>
-              </Tooltip>
-              <Tooltip title="Mark as Out of Service">
-                <Button
-                  color="warning"
-                  onClick={() => handleStatusChange(room.id, 'out_of_service')}
-                  variant={room.status === 'out_of_service' ? 'contained' : 'outlined'}
-                  sx={room.status === 'out_of_service' ? {
-                    '&:hover': { bgcolor: 'warning.dark' },
-                  } : {}}
-                >
-                  <Build fontSize="small" />
-                </Button>
-              </Tooltip>
+              {canTransitionRoom(room, 'available', user?.role) && (
+                <Tooltip title="Mark as Available">
+                  <Button color="success" onClick={() => handleStatusChange(room.id, 'available')}>
+                    {isUpdating ? <CircularProgress size={16} /> : <CheckCircle fontSize="small" />}
+                  </Button>
+                </Tooltip>
+              )}
+              {canTransitionRoom(room, 'cleaning', user?.role) && (
+                <Tooltip title="Mark as Cleaning">
+                  <Button color="info" onClick={() => handleStatusChange(room.id, 'cleaning')}>
+                    <CleaningServices fontSize="small" />
+                  </Button>
+                </Tooltip>
+              )}
+              {canTransitionRoom(room, 'out_of_service', user?.role) && (
+                <Tooltip title="Mark as Out of Service">
+                  <Button color="warning" onClick={() => handleStatusChange(room.id, 'out_of_service')}>
+                    <Build fontSize="small" />
+                  </Button>
+                </Tooltip>
+              )}
             </ButtonGroup>
           </Box>
         ) : (
@@ -524,45 +522,27 @@ const RoomManagement = () => {
                       <TableCell>
                         {room.status !== 'occupied' ? (
                           <ButtonGroup size="small" variant="outlined" disabled={isUpdating}>
-                            <Tooltip title="Available">
-                              <Button
-                                color="success"
-                                onClick={() => handleStatusChange(room.id, 'available')}
-                                variant={room.status === 'available' ? 'contained' : 'outlined'}
-                                sx={{
-                                  minWidth: 36,
-                                  ...(room.status === 'available' && { '&:hover': { bgcolor: 'success.dark' } }),
-                                }}
-                              >
-                                {isUpdating ? <CircularProgress size={14} /> : <CheckCircle fontSize="small" />}
-                              </Button>
-                            </Tooltip>
-                            <Tooltip title="Cleaning">
-                              <Button
-                                color="info"
-                                onClick={() => handleStatusChange(room.id, 'cleaning')}
-                                variant={room.status === 'cleaning' ? 'contained' : 'outlined'}
-                                sx={{
-                                  minWidth: 36,
-                                  ...(room.status === 'cleaning' && { '&:hover': { bgcolor: 'info.dark' } }),
-                                }}
-                              >
-                                <CleaningServices fontSize="small" />
-                              </Button>
-                            </Tooltip>
-                            <Tooltip title="Out of Service">
-                              <Button
-                                color="warning"
-                                onClick={() => handleStatusChange(room.id, 'out_of_service')}
-                                variant={room.status === 'out_of_service' ? 'contained' : 'outlined'}
-                                sx={{
-                                  minWidth: 36,
-                                  ...(room.status === 'out_of_service' && { '&:hover': { bgcolor: 'warning.dark' } }),
-                                }}
-                              >
-                                <Build fontSize="small" />
-                              </Button>
-                            </Tooltip>
+                            {canTransitionRoom(room, 'available', user?.role) && (
+                              <Tooltip title="Available">
+                                <Button color="success" onClick={() => handleStatusChange(room.id, 'available')} sx={{ minWidth: 36 }}>
+                                  {isUpdating ? <CircularProgress size={14} /> : <CheckCircle fontSize="small" />}
+                                </Button>
+                              </Tooltip>
+                            )}
+                            {canTransitionRoom(room, 'cleaning', user?.role) && (
+                              <Tooltip title="Cleaning">
+                                <Button color="info" onClick={() => handleStatusChange(room.id, 'cleaning')} sx={{ minWidth: 36 }}>
+                                  <CleaningServices fontSize="small" />
+                                </Button>
+                              </Tooltip>
+                            )}
+                            {canTransitionRoom(room, 'out_of_service', user?.role) && (
+                              <Tooltip title="Out of Service">
+                                <Button color="warning" onClick={() => handleStatusChange(room.id, 'out_of_service')} sx={{ minWidth: 36 }}>
+                                  <Build fontSize="small" />
+                                </Button>
+                              </Tooltip>
+                            )}
                           </ButtonGroup>
                         ) : (
                           <Typography variant="caption" color="text.secondary" sx={{ fontStyle: 'italic' }}>
