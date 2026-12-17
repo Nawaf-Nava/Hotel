@@ -35,7 +35,7 @@ function ComponentDemo() {
       id: 'status',
       label: 'Status',
       minWidth: 120,
-      render: (row) => (
+      render: () => (
         <Chip
           label={row.status}
           color={
