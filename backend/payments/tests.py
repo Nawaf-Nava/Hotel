@@ -941,3 +941,78 @@ def test_generate_invoice_for_cancelled_booking_only_bills_cancellation_fee(
         invoice=invoice, item_type='room_charge',
     ).exists()
 
+@pytest.mark.django_db
+def test_later_staff_service_charge_updates_existing_invoice(
+    staff_client, sample_booking
+):
+    from decimal import Decimal
+    from django.urls import reverse
+    from rest_framework import status as http_status
+    from hotels.models import AncillaryService
+    from payments.models import BookingServiceCharge, Invoice, InvoiceItem
+
+    booking = sample_booking
+    invoice = Invoice.objects.create(
+        booking=booking,
+        subtotal=Decimal('100.00'),
+        total_amount=Decimal('100.00'),
+        status='issued',
+        issued_date=date.today(),
+        guest_name='Guest',
+        guest_email='guest@example.com',
+        hotel_name='Test Hotel',
+        hotel_address='Address',
+    )
+    service = AncillaryService.objects.create(
+        hotel=booking.hotel,
+        name='Laundry Service',
+        service_type='laundry',
+        price=Decimal('10.00'),
+        pricing_type='one_time',
+        is_active=True,
+    )
+
+    created = staff_client.post(
+        reverse('service-charge-list'),
+        {
+            'booking': booking.id,
+            'service': service.id,
+            'quantity': 2,
+            'persons': 1,
+            'days': 1,
+        },
+        format='json',
+    )
+    assert created.status_code == http_status.HTTP_201_CREATED, created.data
+    charge = BookingServiceCharge.objects.get(pk=created.data['id'])
+    invoice.refresh_from_db()
+    assert charge.total_price == Decimal('20.00')
+    assert invoice.subtotal == Decimal('120.00')
+    assert invoice.total_amount == Decimal('120.00')
+    assert invoice.status == 'partially_paid' if invoice.amount_paid else 'issued'
+    line = InvoiceItem.objects.get(
+        invoice=invoice, source_type='staff_addon', source_id=charge.id,
+    )
+    assert line.total_price == Decimal('20.00')
+
+    updated = staff_client.patch(
+        reverse('service-charge-detail', args=[charge.id]),
+        {'quantity': 3},
+        format='json',
+    )
+    assert updated.status_code == http_status.HTTP_200_OK, updated.data
+    invoice.refresh_from_db()
+    line.refresh_from_db()
+    assert charge.__class__.objects.get(pk=charge.pk).total_price == Decimal('30.00')
+    assert invoice.total_amount == Decimal('130.00')
+    assert line.total_price == Decimal('30.00')
+
+    deleted = staff_client.delete(
+        reverse('service-charge-detail', args=[charge.id])
+    )
+    assert deleted.status_code == http_status.HTTP_204_NO_CONTENT
+    invoice.refresh_from_db()
+    assert invoice.subtotal == Decimal('100.00')
+    assert invoice.total_amount == Decimal('100.00')
+    assert not invoice.items.filter(source_type='staff_addon').exists()
+
