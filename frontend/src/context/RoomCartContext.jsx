@@ -209,7 +209,8 @@ export const RoomCartProvider = ({ children }) => {
    */
   const removeFromCart = useCallback((key) => {
     setCartItems((prev) => {
-      const { [key]: removed, ...rest } = prev;
+      const rest = { ...prev };
+      delete rest[key];
       // If cart becomes empty, clear reservation dates
       if (Object.keys(rest).length === 0) {
         setReservationDates({ checkIn: null, checkOut: null });
