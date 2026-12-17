@@ -444,11 +444,13 @@ const StatCard = ({ title, value, color }) => (
 // ============== Rooms Tab ==============
 const RoomsTab = ({ hotel }) => {
   const [rooms, setRooms] = useState([]);
+  const [feedback, setFeedback] = useState(null);
   const [roomViews, setRoomViews] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editingRoom, setEditingRoom] = useState(null);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const { showSuccess, showError } = useNotification();
+  const showSuccess = (message) => setFeedback({ severity: 'success', message });
+  const showError = (message) => setFeedback({ severity: 'error', message });
 
   const ROOM_TYPE_CHOICES = [
     { value: 'standard', label: 'Standard Double' },
@@ -531,6 +533,11 @@ const RoomsTab = ({ hotel }) => {
 
   return (
     <Paper elevation={0} sx={{ p: 3, borderRadius: 3, border: '1px solid', borderColor: 'divider' }}>
+      {feedback && (
+        <Alert severity={feedback.severity} onClose={() => setFeedback(null)} sx={{ mb: 2 }}>
+          {feedback.message}
+        </Alert>
+      )}
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
         <Box>
           <Typography variant="h6" fontWeight={600}>
