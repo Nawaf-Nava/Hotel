@@ -907,7 +907,7 @@ def test_generate_invoice_for_cancelled_booking_only_bills_cancellation_fee(
     from decimal import Decimal
     from django.urls import reverse
     from rest_framework import status as http_status
-    from payments.models import CancellationFee, Invoice, InvoiceItem
+    from payments.models import BookingServiceCharge, CancellationFee, Invoice, InvoiceItem
 
     booking = sample_booking
     booking.check_in_date = date.today() + timedelta(days=5)
@@ -921,10 +921,21 @@ def test_generate_invoice_for_cancelled_booking_only_bills_cancellation_fee(
         'subtotal_price', 'discount_amount', 'status',
     ])
     fee = CancellationFee.create_for_booking(booking)
+    BookingServiceCharge.objects.create(
+        booking=booking,
+        service=None,
+        service_name='Preselected breakfast',
+        quantity=1,
+        persons=1,
+        days=1,
+        unit_price=Decimal('20.00'),
+        total_price=Decimal('20.00'),
+        source_type='booking_selection',
+    )
 
     response = staff_client.post(
         reverse('invoice-generate'),
-        {'booking_id': booking.id},
+        {'booking_id': booking.id, 'include_service_charges': False},
         format='json',
     )
 
@@ -941,6 +952,9 @@ def test_generate_invoice_for_cancelled_booking_only_bills_cancellation_fee(
     ).exists()
     assert not InvoiceItem.objects.filter(
         invoice=invoice, item_type='room_charge',
+    ).exists()
+    assert not InvoiceItem.objects.filter(
+        invoice=invoice, item_type='ancillary_service',
     ).exists()
 
 @pytest.mark.django_db
