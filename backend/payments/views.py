@@ -635,7 +635,11 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                 booking=booking,
                 subtotal=Decimal('0.00'),
                 tax_amount=Decimal('0.00'),
-                discount_amount=booking.discount_amount or Decimal('0.00'),
+                discount_amount=(
+                    Decimal('0.00')
+                    if booking.status in ['cancelled', 'no_show']
+                    else (booking.discount_amount or Decimal('0.00'))
+                ),
                 total_amount=Decimal('0.00'),
                 guest_name=guest_name,
                 guest_email=guest.email or '',
@@ -647,7 +651,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
 
             subtotal = Decimal('0.00')
             booking_rooms = list(booking.booking_rooms.select_related('room'))
-            if booking_rooms:
+            if booking_rooms and booking.status not in ['cancelled', 'no_show']:
                 for br in booking_rooms:
                     br_nights = br.number_of_nights or nights
                     rate = br.price_per_night
@@ -666,7 +670,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                         date=br.check_in_date or booking.check_in_date,
                     )
                     subtotal += line_total
-            else:
+            elif not booking_rooms and booking.status not in ['cancelled', 'no_show']:
                 # Legacy single-room bookings may store the gross booking
                 # subtotal (room plus originally selected ancillary services)
                 # without BookingRoom rows. Separate those original services
@@ -707,10 +711,13 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             }
             service_charges = BookingServiceCharge.objects.filter(booking=booking)
             if not include_service_charges:
-                # Keep services selected during booking: they are already part
-                # of the booking subtotal and any promotion applied to it.
-                # Only omit later add-on charges when explicitly requested.
+                # Keep only services selected during an active booking when
+                # later add-ons were explicitly excluded.
                 service_charges = service_charges.filter(source_type='booking_selection')
+            elif booking.status in ['cancelled', 'no_show']:
+                # Reservation-selected services are reversed with the stay;
+                # only separately consumed post-booking services remain due.
+                service_charges = service_charges.exclude(source_type='booking_selection')
             for charge in service_charges:
                     InvoiceItem.objects.create(
                         invoice=invoice,
