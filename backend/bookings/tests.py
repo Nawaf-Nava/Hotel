@@ -727,3 +727,39 @@ class TestPhoneBooking:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'guest_user_id' in response.data
 
+
+@pytest.mark.django_db
+def test_order_serializer_rejects_overlapping_room_reservation(
+    guest_user, sample_hotel, sample_room
+):
+    from types import SimpleNamespace
+    from bookings.serializers import OrderCreateSerializer
+
+    check_in = date.today() + timedelta(days=30)
+    check_out = check_in + timedelta(days=2)
+    first = OrderCreateSerializer(
+        data={'rooms': [{
+            'hotel_id': sample_hotel.id,
+            'room_type_category': 'standard',
+            'check_in_date': check_in.isoformat(),
+            'check_out_date': check_out.isoformat(),
+            'guests_count': 1,
+        }]},
+        context={'request': SimpleNamespace(user=guest_user)},
+    )
+    assert first.is_valid(), first.errors
+    first.save()
+
+    conflicting = OrderCreateSerializer(
+        data={'rooms': [{
+            'hotel_id': sample_hotel.id,
+            'room_type_category': 'standard',
+            'check_in_date': (check_in + timedelta(days=1)).isoformat(),
+            'check_out_date': (check_out + timedelta(days=1)).isoformat(),
+            'guests_count': 1,
+        }]},
+        context={'request': SimpleNamespace(user=guest_user)},
+    )
+    assert not conflicting.is_valid()
+    assert 'No available standard rooms' in str(conflicting.errors)
+
