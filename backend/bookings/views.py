@@ -211,8 +211,16 @@ class BookingViewSet(viewsets.ModelViewSet):
                 )
                 invoice.subtotal += fee.fee_amount
                 invoice.total_amount += fee.fee_amount
+                if invoice.amount_paid >= invoice.total_amount and invoice.total_amount > 0:
+                    invoice.status = 'paid'
+                elif invoice.amount_paid > 0:
+                    invoice.status = 'partially_paid'
+                elif invoice.issued_date:
+                    invoice.status = 'issued'
+                else:
+                    invoice.status = 'draft'
                 invoice.save(update_fields=[
-                    'subtotal', 'total_amount', 'updated_at',
+                    'subtotal', 'total_amount', 'status', 'updated_at',
                 ])
 
             if booking.room_id:
