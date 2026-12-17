@@ -100,6 +100,7 @@ export const printInvoice = (invoice, targetWindow) => {
     <div class="total-row grand"><span>Total</span><span>${money(invoice.total_amount, currency)}</span></div>
     <div class="total-row"><span>Amount paid</span><strong>${money(invoice.amount_paid, currency)}</strong></div>
     <div class="total-row balance"><span>Balance due</span><span>${money(invoice.balance_due, currency)}</span></div>
+    ${Number(invoice.credit_balance || 0) > 0 ? `<div class="total-row balance"><span>Credit balance pending refund</span><span>${money(invoice.credit_balance, currency)}</span></div>` : ''}
   </section>
   <footer>This is a computer-generated electronic invoice. Please retain it for your records.</footer>
 </body>
