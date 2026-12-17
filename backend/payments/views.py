@@ -966,6 +966,9 @@ class GatewayWebhookView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request, provider):
+        if len(provider) > 50 or not provider.replace('-', '').replace('_', '').isalnum():
+            return Response({'detail': 'Unknown payment provider.'}, status=status.HTTP_404_NOT_FOUND)
+
         try:
             gateway = get_webhook_gateway(provider)
             event = gateway.verify_webhook(
@@ -987,10 +990,6 @@ class GatewayWebhookView(APIView):
                 {'detail': 'Webhook signature verification failed.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-
-        from decimal import Decimal, InvalidOperation
-        from django.db import IntegrityError
-        from django.utils import timezone
 
         try:
             event_amount = Decimal(str(event.amount))
@@ -1016,6 +1015,9 @@ class GatewayWebhookView(APIView):
         ):
             return Response({'detail': 'Invalid normalized webhook event.'}, status=status.HTTP_400_BAD_REQUEST)
 
+        from django.db import IntegrityError
+        from django.utils import timezone
+
         with transaction.atomic():
             try:
                 payment = Payment.objects.select_for_update().get(
@@ -1023,6 +1025,66 @@ class GatewayWebhookView(APIView):
                 )
             except Payment.DoesNotExist:
                 return Response({'detail': 'Payment reference was not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+            # A previously settled payment is never changed by a later callback.
+            if payment.status != 'pending':
+                return Response(
+                    {'detail': 'Payment was already settled or is no longer pending.'},
+                    status=status.HTTP_200_OK,
+                )
+
+            # Reject mismatched data before recording the event as consumed.
+            if event_amount != payment.amount or currency != payment.currency.upper():
+                return Response(
+                    {'detail': 'Webhook amount or currency does not match the payment.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            booking = Booking.objects.select_for_update().get(pk=payment.booking_id)
+            invoice = None
+            if event_status in successful_statuses:
+                total_paid = sum(
+                    (item.amount - item.refund_amount)
+                    for item in booking.payments.filter(
+                        status__in=['completed', 'partially_refunded']
+                    )
+                )
+                outstanding = max(
+                    Decimal('0.00'),
+                    (booking.total_price or Decimal('0.00')) - total_paid,
+                )
+                if event_amount > outstanding:
+                    return Response(
+                        {'detail': 'Verified payment exceeds the outstanding booking balance.'},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+
+                if payment.invoice_id:
+                    invoice = Invoice.objects.select_for_update().get(pk=payment.invoice_id)
+                else:
+                    open_invoices = [
+                        item for item in Invoice.objects.select_for_update().filter(
+                            booking=booking
+                        ).exclude(status='cancelled')
+                        if item.balance_due > 0
+                    ]
+                    if len(open_invoices) > 1:
+                        return Response(
+                            {'detail': 'Payment must be allocated to one invoice before settlement.'},
+                            status=status.HTTP_409_CONFLICT,
+                        )
+                    if open_invoices:
+                        invoice = open_invoices[0]
+
+                if invoice is not None and (
+                    invoice.status == 'cancelled'
+                    or event_amount > invoice.balance_due
+                    or invoice.currency.upper() != currency
+                ):
+                    return Response(
+                        {'detail': 'Payment invoice is no longer payable for this amount and currency.'},
+                        status=status.HTTP_409_CONFLICT,
+                    )
 
             try:
                 with transaction.atomic():
@@ -1038,21 +1100,6 @@ class GatewayWebhookView(APIView):
             except IntegrityError:
                 return Response({'detail': 'Webhook event already processed.'}, status=status.HTTP_200_OK)
 
-            if payment.status != 'pending':
-                gateway_event.processed_at = timezone.now()
-                gateway_event.save(update_fields=['processed_at'])
-                return Response(
-                    {'detail': 'Payment was already settled or is no longer pending.'},
-                    status=status.HTTP_200_OK,
-                )
-
-            if event_amount != payment.amount or currency != payment.currency.upper():
-                return Response(
-                    {'detail': 'Webhook amount or currency does not match the payment.'},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-            booking = Booking.objects.select_for_update().get(pk=payment.booking_id)
             if event_status in failed_statuses:
                 payment.status = 'failed'
                 payment.gateway_response = {'provider': provider, 'event_id': event_id}
@@ -1061,48 +1108,8 @@ class GatewayWebhookView(APIView):
                 gateway_event.save(update_fields=['processed_at'])
                 return Response({'detail': 'Payment failure recorded.'}, status=status.HTTP_200_OK)
 
-            total_paid = sum(
-                (item.amount - item.refund_amount)
-                for item in booking.payments.filter(
-                    status__in=['completed', 'partially_refunded']
-                )
-            )
-            outstanding = max(
-                Decimal('0.00'),
-                (booking.total_price or Decimal('0.00')) - total_paid,
-            )
-            if event_amount > outstanding:
-                return Response(
-                    {'detail': 'Verified payment exceeds the outstanding booking balance.'},
-                    status=status.HTTP_409_CONFLICT,
-                )
-
-            invoice = None
-            if payment.invoice_id:
-                invoice = Invoice.objects.select_for_update().get(pk=payment.invoice_id)
-            else:
-                open_invoices = [
-                    item for item in Invoice.objects.select_for_update().filter(
-                        booking=booking
-                    ).exclude(status='cancelled')
-                    if item.balance_due > 0
-                ]
-                if len(open_invoices) > 1:
-                    return Response(
-                        {'detail': 'Payment must be allocated to one invoice before settlement.'},
-                        status=status.HTTP_409_CONFLICT,
-                    )
-                if open_invoices:
-                    invoice = open_invoices[0]
-                    payment.invoice = invoice
-
             if invoice is not None:
-                if invoice.status == 'cancelled' or event_amount > invoice.balance_due:
-                    return Response(
-                        {'detail': 'Payment invoice is no longer payable for this amount.'},
-                        status=status.HTTP_409_CONFLICT,
-                    )
-
+                payment.invoice = invoice
             payment.transaction_id = transaction_id
             payment.gateway_response = {'provider': provider, 'event_id': event_id}
             payment.process_payment()
