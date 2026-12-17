@@ -52,7 +52,7 @@ import {
   LocalOffer as PromoIcon,
   Comment as RequestIcon,
 } from '@mui/icons-material';
-import { bookingService } from '../../services';
+import { bookingService, paymentService } from '../../services';
 import { useNotification } from '../../hooks/useNotification';
 import LoadingSpinner from '../../components/loading/LoadingSpinner';
 import CheckInModal from '../../components/bookings/CheckInModal';
@@ -136,6 +136,8 @@ const BookingDetail = () => {
   const navigate = useNavigate();
   const { showSuccess, showError } = useNotification();
   const [booking, setBooking] = useState(null);
+  const [invoice, setInvoice] = useState(null);
+  const [invoiceLoading, setInvoiceLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [checkInModalOpen, setCheckInModalOpen] = useState(false);
   const [checkOutDialog, setCheckOutDialog] = useState(false);
@@ -155,6 +157,13 @@ const BookingDetail = () => {
     const result = await bookingService.getById(id);
     if (result.success) {
       setBooking(result.data);
+      const invoiceResult = await paymentService.getInvoicesByBooking(id);
+      if (invoiceResult.success) {
+        const rows = Array.isArray(invoiceResult.data)
+          ? invoiceResult.data
+          : invoiceResult.data?.results || [];
+        setInvoice(rows[0] || null);
+      }
     } else {
       showError('Failed to fetch booking details');
     }
@@ -164,6 +173,30 @@ const BookingDetail = () => {
   useEffect(() => {
     fetchBooking();
   }, [id]);
+
+  const handleGenerateInvoice = async () => {
+    setInvoiceLoading(true);
+    const result = await paymentService.generateInvoice(id);
+    if (result.success) {
+      setInvoice(result.data);
+      showSuccess(`Invoice ${result.data.invoice_number} generated`);
+    } else {
+      showError(result.error?.detail || result.error?.error || result.error?.message || 'Failed to generate invoice');
+    }
+    setInvoiceLoading(false);
+  };
+
+  const handleSendInvoice = async () => {
+    if (!invoice?.id) return;
+    setInvoiceLoading(true);
+    const result = await paymentService.sendInvoiceEmail(invoice.id);
+    if (result.success) {
+      showSuccess('Invoice email sent successfully');
+    } else {
+      showError(result.error?.detail || result.error?.error || result.error?.message || 'Failed to send invoice email');
+    }
+    setInvoiceLoading(false);
+  };
 
   const handleCheckInSuccess = (data) => {
     showSuccess(`Guest checked in successfully to Room ${data.room_number}`);
@@ -291,6 +324,27 @@ const BookingDetail = () => {
             Back to Bookings
           </Button>
           <Box sx={{ display: 'flex', gap: 1 }}>
+            {invoice ? (
+              <Button
+                variant="outlined"
+                startIcon={invoiceLoading ? <CircularProgress size={16} /> : <EmailIcon />}
+                onClick={handleSendInvoice}
+                disabled={invoiceLoading || !invoice.guest_email}
+                sx={{ borderRadius: 2, textTransform: 'none', fontWeight: 600 }}
+              >
+                Send Invoice
+              </Button>
+            ) : (
+              <Button
+                variant="outlined"
+                startIcon={invoiceLoading ? <CircularProgress size={16} /> : <ReceiptIcon />}
+                onClick={handleGenerateInvoice}
+                disabled={invoiceLoading}
+                sx={{ borderRadius: 2, textTransform: 'none', fontWeight: 600 }}
+              >
+                Generate Invoice
+              </Button>
+            )}
             {booking.status === 'confirmed' && (
               <Button
                 variant="contained"
@@ -557,6 +611,23 @@ const BookingDetail = () => {
                       £{calculateTotal()}
                     </Typography>
                   </Box>
+
+                  {invoice && (
+                    <>
+                      <Divider sx={{ my: 1.5 }} />
+                      <InfoRow
+                        icon={ReceiptIcon}
+                        label="Invoice"
+                        value={`${invoice.invoice_number} · ${invoice.status}`}
+                        valueBold
+                      />
+                      <InfoRow
+                        icon={MoneyIcon}
+                        label="Invoice Balance"
+                        value={`£${parseFloat(invoice.balance_due || 0).toFixed(2)}`}
+                      />
+                    </>
+                  )}
 
                   <InfoRow
                     icon={Hotel}
