@@ -527,3 +527,31 @@ class TestPaymentFlows:
         listed = other_client.get(reverse('saved-card-list'))
         assert listed.status_code == status.HTTP_200_OK
         assert listed.data['results'] == []
+
+
+class ContractTestGateway:
+    """Minimal class used to verify adapter loading rejects non-contract classes."""
+
+
+@pytest.mark.django_db
+class TestPaymentGatewayContract:
+    def test_gateway_is_disabled_when_no_provider_is_configured(self, settings):
+        from payments.gateways import GatewayNotConfigured, get_payment_gateway
+
+        settings.PAYMENT_GATEWAY_CLASS = ""
+        with pytest.raises(GatewayNotConfigured):
+            get_payment_gateway()
+
+    def test_gateway_loader_rejects_classes_outside_the_contract(self, settings):
+        from payments.gateways import GatewayConfigurationError, get_payment_gateway
+
+        settings.PAYMENT_GATEWAY_CLASS = "payments.tests.ContractTestGateway"
+        with pytest.raises(GatewayConfigurationError):
+            get_payment_gateway()
+
+    def test_webhook_provider_must_be_registered_on_the_server(self, settings):
+        from payments.gateways import GatewayNotConfigured, get_webhook_gateway
+
+        settings.PAYMENT_GATEWAY_PROVIDERS = {}
+        with pytest.raises(GatewayNotConfigured):
+            get_webhook_gateway("untrusted-provider")
