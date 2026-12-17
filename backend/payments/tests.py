@@ -933,6 +933,8 @@ def test_generate_invoice_for_cancelled_booking_only_bills_cancellation_fee(
     assert invoice.discount_amount == Decimal('0.00')
     assert invoice.subtotal == fee.fee_amount
     assert invoice.total_amount == fee.fee_amount
+    assert invoice.status == 'issued'
+    assert invoice.issued_date is not None
     assert InvoiceItem.objects.filter(
         invoice=invoice, item_type='cancellation_fee',
         total_price=fee.fee_amount,
