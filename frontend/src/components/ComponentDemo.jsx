@@ -35,7 +35,7 @@ function ComponentDemo() {
       id: 'status',
       label: 'Status',
       minWidth: 120,
-      render: () => (
+      render: (row) => (
         <Chip
           label={row.status}
           color={
@@ -56,7 +56,7 @@ function ComponentDemo() {
       label: 'Actions',
       align: 'center',
       sortable: false,
-      render: (row) => (
+      render: () => (
         <Stack direction="row" spacing={1} justifyContent="center">
           <Button
             variant="text"
