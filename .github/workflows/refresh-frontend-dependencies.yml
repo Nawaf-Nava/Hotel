@@ -1,0 +1,52 @@
+name: Refresh Frontend Dependencies
+
+on:
+  push:
+    branches: [development]
+    paths:
+      - '.github/workflows/refresh-frontend-dependencies.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout development
+        uses: actions/checkout@v4
+        with:
+          ref: development
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Apply compatible security updates
+        run: npm audit fix
+
+      - name: Verify dependency audit
+        run: npm audit --audit-level=moderate
+
+      - name: Verify production build
+        run: |
+          npm ci
+          npm run build
+
+      - name: Commit updated dependency manifests
+        working-directory: .
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add frontend/package.json frontend/package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "fix(frontend): update vulnerable npm dependencies"
+            git push origin development
+          fi
