@@ -708,8 +708,13 @@ const BookingDetail = () => {
                             <Typography variant="caption" color="text.secondary">
                               {payment.created_at ? new Date(payment.created_at).toLocaleString() : ''}
                             </Typography>
+                            {payment.status === 'pending' && payment.gateway_checkout_active && (
+                              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+                                Awaiting verified payment-provider confirmation.
+                              </Typography>
+                            )}
                             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
-                              {payment.status === 'pending' && (
+                              {payment.status === 'pending' && !payment.gateway_checkout_active && (
                                 <Button
                                   size="small"
                                   variant="outlined"
