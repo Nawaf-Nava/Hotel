@@ -260,7 +260,7 @@ class BookingViewSet(viewsets.ModelViewSet):
                 # not discount a cancellation fee or unrelated add-on charges.
                 invoice.discount_amount = Decimal('0.00')
                 invoice.total_amount = remaining_subtotal + invoice.tax_amount
-                if invoice.amount_paid >= invoice.total_amount and invoice.total_amount > 0:
+                if invoice.amount_paid > 0 and invoice.amount_paid >= invoice.total_amount:
                     invoice.status = 'paid'
                 elif invoice.amount_paid > 0:
                     invoice.status = 'partially_paid'
@@ -576,7 +576,7 @@ class BookingViewSet(viewsets.ModelViewSet):
                     invoice.total_amount = (
                         invoice.subtotal + invoice.tax_amount - invoice.discount_amount
                     )
-                    if invoice.amount_paid >= invoice.total_amount and invoice.total_amount > 0:
+                    if invoice.amount_paid > 0 and invoice.amount_paid >= invoice.total_amount:
                         invoice.status = 'paid'
                     elif invoice.amount_paid > 0:
                         invoice.status = 'partially_paid'
@@ -689,7 +689,7 @@ class BookingViewSet(viewsets.ModelViewSet):
                 )['total'] or Decimal('0.00')
                 invoice.discount_amount = Decimal('0.00')
                 invoice.total_amount = invoice.subtotal + invoice.tax_amount
-                if invoice.total_amount > 0 and invoice.amount_paid >= invoice.total_amount:
+                if invoice.amount_paid > 0 and invoice.amount_paid >= invoice.total_amount:
                     invoice.status = 'paid'
                 elif invoice.amount_paid > 0:
                     invoice.status = 'partially_paid'
