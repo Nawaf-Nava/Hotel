@@ -46,7 +46,7 @@ import {
   Remove,
   Payment,
 } from '@mui/icons-material';
-import { roomService } from '../../services';
+import { roomService, hotelService } from '../../services';
 import { useNotification } from '../../hooks/useNotification';
 import { useAuth } from '../../context/AuthContext';
 import { useRoomCart } from '../../context/RoomCartContext';
@@ -81,7 +81,7 @@ const RoomDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { user, isAuthenticated } = useAuth();
+  const { isAuthenticated } = useAuth();
   const { showError, showSuccess } = useNotification();
   const {
     addToCart,
@@ -89,7 +89,6 @@ const RoomDetails = () => {
     updateQuantity,
     generateCartKey,
     getCartHotel,
-    canAddToCart,
     clearCart,
     roomCount,
     reservationDates,
@@ -100,9 +99,8 @@ const RoomDetails = () => {
   const [hotel, setHotel] = useState(null);
   const [loading, setLoading] = useState(true);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
-  const [availableCount, setAvailableCount] = useState(10); // Default max available
+  const [availableCount] = useState(10); // Default max available
   const [showDifferentHotelDialog, setShowDifferentHotelDialog] = useState(false);
-  const [showDateWarning, setShowDateWarning] = useState(false);
 
   const [formData, setFormData] = useState({
     checkIn: searchParams.get('checkIn') || '',
@@ -163,7 +161,6 @@ const RoomDetails = () => {
   };
 
   const images = getImages();
-  const hasMultipleImages = images.length > 1;
 
   // Calculate price
   const calculatePrice = () => {
@@ -250,12 +247,6 @@ const RoomDetails = () => {
   // Show "Proceed to Confirmation" if any room is in cart, "Book Now" only when cart is empty
   const showProceedToConfirmation = roomCount >= 1;
   const showAddToReservation = !isRoomInCart && !isDifferentHotel;
-  const showAddMoreRooms = isRoomInCart;
-
-  // Check if form dates differ from reservation dates
-  const datesAreDifferent = reservationDates.checkIn && reservationDates.checkOut &&
-    (formData.checkIn !== reservationDates.checkIn || formData.checkOut !== reservationDates.checkOut);
-
   const handleAddToReservation = () => {
     if (!formData.checkIn || !formData.checkOut) {
       showError('Please select check-in and check-out dates');
