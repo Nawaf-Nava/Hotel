@@ -73,6 +73,19 @@ const bookingService = {
     }
   },
 
+
+  createPhoneBooking: async (bookingData) => {
+    try {
+      const response = await bookingsApi.post('/orders/phone-booking/', bookingData);
+      return { success: true, data: response.data };
+    } catch (error) {
+      return {
+        success: false,
+        error: error.response?.data || 'Failed to create phone booking',
+      };
+    }
+  },
+
   /**
    * Update a booking
    * @param {number} id - Booking ID
