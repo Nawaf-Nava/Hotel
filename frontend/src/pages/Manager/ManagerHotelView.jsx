@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
   Box,
   Container,
@@ -87,7 +86,6 @@ const tabs = [
 ];
 
 const ManagerHotelView = () => {
-  const navigate = useNavigate();
   const { user } = useAuth();
   const [managedHotels, setManagedHotels] = useState([]); // All hotels managed by user
   const [selectedHotelId, setSelectedHotelId] = useState(null); // Currently selected hotel ID
@@ -96,7 +94,6 @@ const ManagerHotelView = () => {
   const [isTransitioning, setIsTransitioning] = useState(false); // For fade animation
   const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState(0);
-  const { showError } = useNotification();
 
   useEffect(() => {
     fetchManagerHotels();
@@ -132,7 +129,7 @@ const ManagerHotelView = () => {
         setError('Failed to fetch hotels');
         setLoading(false);
       }
-    } catch (err) {
+    } catch {
       setError('An error occurred while fetching your hotels');
       setLoading(false);
     }
@@ -328,7 +325,7 @@ const ManagerHotelView = () => {
                 },
               }}
             >
-              {tabs.map((tab, index) => (
+              {tabs.map((tab) => (
                 <Tab
                   key={tab.label}
                   icon={tab.icon}
@@ -858,7 +855,7 @@ const RoomsTab = ({ hotel, onRefresh }) => {
 // ============== Placeholder Tabs (Same as Admin) ==============
 // These would be identical to the Admin version - for brevity, showing simplified versions
 
-const GalleryTab = ({ hotel, onRefresh }) => {
+const GalleryTab = () => {
   return (
     <Paper elevation={0} sx={{ p: 3, borderRadius: 3, border: '1px solid', borderColor: 'divider' }}>
       <Typography variant="h6" fontWeight={600} gutterBottom>
@@ -872,7 +869,7 @@ const GalleryTab = ({ hotel, onRefresh }) => {
   );
 };
 
-const PricingTab = ({ hotel, onRefresh }) => {
+const PricingTab = () => {
   return (
     <Paper elevation={0} sx={{ p: 3, borderRadius: 3, border: '1px solid', borderColor: 'divider' }}>
       <Typography variant="h6" fontWeight={600} gutterBottom>
@@ -886,7 +883,7 @@ const PricingTab = ({ hotel, onRefresh }) => {
   );
 };
 
-const ServicesTab = ({ hotel, onRefresh }) => {
+const ServicesTab = () => {
   return (
     <Paper elevation={0} sx={{ p: 3, borderRadius: 3, border: '1px solid', borderColor: 'divider' }}>
       <Typography variant="h6" fontWeight={600} gutterBottom>
@@ -900,7 +897,7 @@ const ServicesTab = ({ hotel, onRefresh }) => {
   );
 };
 
-const PoliciesTab = ({ hotel, onRefresh }) => {
+const PoliciesTab = () => {
   return (
     <Paper elevation={0} sx={{ p: 3, borderRadius: 3, border: '1px solid', borderColor: 'divider' }}>
       <Typography variant="h6" fontWeight={600} gutterBottom>
