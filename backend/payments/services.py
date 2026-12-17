@@ -83,7 +83,7 @@ def add_charge_to_booking(
         invoice.total_amount = (
             invoice.subtotal + invoice.tax_amount - invoice.discount_amount
         )
-        if invoice.total_amount > 0 and invoice.amount_paid >= invoice.total_amount:
+        if invoice.amount_paid > 0 and invoice.amount_paid >= invoice.total_amount:
             invoice.status = 'paid'
         elif invoice.amount_paid > 0:
             invoice.status = 'partially_paid'
@@ -149,7 +149,7 @@ def reverse_charge_from_booking(
         invoice.total_amount = (
             invoice.subtotal + invoice.tax_amount - invoice.discount_amount
         )
-        if invoice.total_amount > 0 and invoice.amount_paid >= invoice.total_amount:
+        if invoice.amount_paid > 0 and invoice.amount_paid >= invoice.total_amount:
             invoice.status = 'paid'
         elif invoice.amount_paid > 0:
             invoice.status = 'partially_paid'
