@@ -4,7 +4,7 @@ Basic tests for payment processing and data encryption
 """
 import pytest
 from payments.models import Payment, SavedCard
-from datetime import date
+from datetime import date, timedelta
 
 
 @pytest.mark.django_db
