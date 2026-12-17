@@ -116,22 +116,37 @@ class Payment(models.Model):
         return True
 
     def _update_booking_payment_status(self):
-        """Update the associated booking's payment status"""
-        booking = self.booking
-        total_paid = sum(
-            p.amount - p.refund_amount
-            for p in booking.payments.filter(status__in=['completed', 'partially_refunded'])
-        )
+        """Reconcile the booking's payment state against its current amount due."""
+        sync_booking_payment_status(self.booking)
 
-        if total_paid >= booking.amount_due and total_paid > 0:
-            booking.payment_status = 'paid'
-        elif total_paid > 0:
-            booking.payment_status = 'partial'
-        elif booking.payments.filter(status__in=['refunded', 'partially_refunded']).exists():
-            booking.payment_status = 'refunded'
-        else:
-            booking.payment_status = 'pending'
+
+def sync_booking_payment_status(booking):
+    """Recalculate payment status after payments, refunds, or booking charges change."""
+    total_paid = sum(
+        (
+            payment.amount - payment.refund_amount
+            for payment in booking.payments.filter(
+                status__in=['completed', 'partially_refunded']
+            )
+        ),
+        Decimal('0.00'),
+    )
+
+    if total_paid >= booking.amount_due and total_paid > 0:
+        new_status = 'paid'
+    elif total_paid > 0:
+        new_status = 'partial'
+    elif booking.payments.filter(
+        status__in=['refunded', 'partially_refunded']
+    ).exists():
+        new_status = 'refunded'
+    else:
+        new_status = 'pending'
+
+    if booking.payment_status != new_status:
+        booking.payment_status = new_status
         booking.save(update_fields=['payment_status'])
+    return new_status
 
 
 class Invoice(models.Model):
