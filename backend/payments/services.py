@@ -77,7 +77,23 @@ def add_charge_to_booking(
             source_type=source_type or '',
             source_id=source_id,
         )
-        invoice.calculate_totals()
+        # Preserve legacy invoice balances that may not yet have room
+        # line items; this helper appends one incremental charge.
+        invoice.subtotal = Decimal(invoice.subtotal) + amount
+        invoice.total_amount = (
+            invoice.subtotal + invoice.tax_amount - invoice.discount_amount
+        )
+        if invoice.total_amount > 0 and invoice.amount_paid >= invoice.total_amount:
+            invoice.status = 'paid'
+        elif invoice.amount_paid > 0:
+            invoice.status = 'partially_paid'
+        elif invoice.issued_date:
+            invoice.status = 'issued'
+        else:
+            invoice.status = 'draft'
+        invoice.save(update_fields=[
+            'subtotal', 'total_amount', 'status', 'updated_at',
+        ])
     sync_booking_payment_status(booking)
     return charge
 
@@ -115,9 +131,36 @@ def reverse_charge_from_booking(
         source_id=source_id,
     )
     invoice_ids = list(items.values_list('invoice_id', flat=True).distinct())
+    for invoice_id in invoice_ids:
+        invoice = Invoice.objects.select_for_update().get(pk=invoice_id)
+        linked_total = sum(
+            (
+                Decimal(value)
+                for value in items.filter(invoice_id=invoice_id).values_list(
+                    'total_price', flat=True
+                )
+            ),
+            Decimal('0.00'),
+        )
+        invoice.subtotal = max(
+            Decimal('0.00'),
+            Decimal(invoice.subtotal) - linked_total,
+        )
+        invoice.total_amount = (
+            invoice.subtotal + invoice.tax_amount - invoice.discount_amount
+        )
+        if invoice.total_amount > 0 and invoice.amount_paid >= invoice.total_amount:
+            invoice.status = 'paid'
+        elif invoice.amount_paid > 0:
+            invoice.status = 'partially_paid'
+        elif invoice.issued_date:
+            invoice.status = 'issued'
+        else:
+            invoice.status = 'draft'
+        invoice.save(update_fields=[
+            'subtotal', 'total_amount', 'status', 'updated_at',
+        ])
     items.delete()
-    for invoice in Invoice.objects.filter(id__in=invoice_ids):
-        invoice.calculate_totals()
 
     sync_booking_payment_status(booking)
 
