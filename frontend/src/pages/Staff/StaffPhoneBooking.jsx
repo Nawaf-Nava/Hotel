@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Box, Button, Card, CardContent, CircularProgress, Container,
+  Alert, Autocomplete, Box, Button, Card, CardContent, CircularProgress, Container,
   FormControl, FormControlLabel, Grid, InputLabel, MenuItem, Radio,
   RadioGroup, Select, Stack, TextField, Typography,
 } from '@mui/material';
-import { PhoneInTalk, Save } from '@mui/icons-material';
+import { PhoneInTalk, Save, Search } from '@mui/icons-material';
 import { bookingService, hotelService } from '../../services';
 
 const roomTypes = [
@@ -31,6 +31,10 @@ const StaffPhoneBooking = () => {
   const [loadingHotels, setLoadingHotels] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [guestMode, setGuestMode] = useState('new');
+  const [guestSearch, setGuestSearch] = useState('');
+  const [guestResults, setGuestResults] = useState([]);
+  const [searchingGuests, setSearchingGuests] = useState(false);
+  const [selectedGuest, setSelectedGuest] = useState(null);
   const [form, setForm] = useState({
     hotel_id: '',
     room_type_category: 'standard',
@@ -67,6 +71,25 @@ const StaffPhoneBooking = () => {
     () => hotels.find(hotel => String(hotel.id) === String(form.hotel_id)),
     [hotels, form.hotel_id],
   );
+
+  const searchExistingGuests = async () => {
+    const query = guestSearch.trim();
+    if (query.length < 3) {
+      setError('Enter at least 3 characters to search guest records.');
+      return;
+    }
+    setSearchingGuests(true);
+    setError('');
+    const response = await bookingService.searchGuests(query);
+    setSearchingGuests(false);
+    if (response.success) {
+      setGuestResults(Array.isArray(response.data) ? response.data : []);
+      if (!response.data?.length) setError('No previous guest records matched this search in your accessible hotels.');
+    } else {
+      setGuestResults([]);
+      setError(typeof response.error?.q === 'string' ? response.error.q : 'Unable to search guest records.');
+    }
+  };
 
   const update = (field, value) => {
     setForm(current => ({ ...current, [field]: value }));
@@ -164,15 +187,48 @@ const StaffPhoneBooking = () => {
                 </RadioGroup>
               </FormControl>
               {guestMode === 'existing' && (
-                <TextField
-                  label="Guest account ID"
-                  type="number"
-                  value={form.guest_user_id}
-                  onChange={event => update('guest_user_id', event.target.value)}
-                  required
-                  inputProps={{ min: 1 }}
-                  helperText="Use the guest account ID from the hotel's customer record."
-                />
+                <Stack spacing={1.5}>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+                    <TextField
+                      fullWidth
+                      label="Search previous guests"
+                      value={guestSearch}
+                      onChange={event => setGuestSearch(event.target.value)}
+                      onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); searchExistingGuests(); } }}
+                      helperText="Search by name, email, phone or username. Results are limited to guests with bookings in your accessible hotels."
+                    />
+                    <Button
+                      variant="outlined"
+                      startIcon={searchingGuests ? <CircularProgress size={16} /> : <Search />}
+                      onClick={searchExistingGuests}
+                      disabled={searchingGuests || guestSearch.trim().length < 3}
+                    >
+                      Search
+                    </Button>
+                  </Stack>
+                  {guestResults.length > 0 && (
+                    <Autocomplete
+                      options={guestResults}
+                      value={selectedGuest}
+                      getOptionLabel={option => `${option.full_name} · ${option.email || option.phone || `ID ${option.id}`}`}
+                      isOptionEqualToValue={(option, value) => option.id === value.id}
+                      onChange={(_, guest) => {
+                        setSelectedGuest(guest);
+                        update('guest_user_id', guest ? String(guest.id) : '');
+                        if (guest) {
+                          setForm(current => ({
+                            ...current,
+                            guest_user_id: String(guest.id),
+                            full_name: guest.full_name || '',
+                            email: guest.email || '',
+                            phone: guest.phone || '',
+                          }));
+                        }
+                      }}
+                      renderInput={params => <TextField {...params} label="Select existing guest" required />}
+                    />
+                  )}
+                </Stack>
               )}
               <TextField label="Primary guest full name" value={form.full_name} onChange={event => update('full_name', event.target.value)} required inputProps={{ maxLength: 200 }} />
               <Grid container spacing={2}>
