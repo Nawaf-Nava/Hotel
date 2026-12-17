@@ -674,3 +674,125 @@ class TestGatewayCheckoutAndWebhook:
             provider='test-provider',
             event_id='evt-mismatched-amount',
         ).exists()
+
+
+@pytest.mark.django_db
+class TestSandboxGatewayEndToEnd:
+    def _configure_sandbox(self, settings):
+        settings.PAYMENT_GATEWAY_CLASS = 'payments.testing.SandboxTestGateway'
+        settings.PAYMENT_GATEWAY_PROVIDERS = {
+            'sandbox-test': 'payments.testing.SandboxTestGateway',
+        }
+        settings.PAYMENT_SUCCESS_URL = 'https://hotel.example.test/payment/success'
+        settings.PAYMENT_CANCEL_URL = 'https://hotel.example.test/payment/cancel'
+
+    def test_sandbox_checkout_and_verified_webhook_settle_payment_once(
+        self, settings, sample_booking
+    ):
+        import json
+        from django.urls import reverse
+        from payments.models import GatewayEvent
+        from payments.testing import sign_test_webhook
+        from rest_framework.test import APIClient
+
+        self._configure_sandbox(settings)
+        payment = Payment.objects.create(
+            booking=sample_booking,
+            amount='200.00',
+            currency='GBP',
+            status='pending',
+        )
+        client = APIClient()
+        client.force_authenticate(user=sample_booking.user)
+
+        checkout = client.post(
+            reverse('payment-checkout', kwargs={'pk': payment.pk}),
+            {},
+            format='json',
+        )
+        assert checkout.status_code == 200
+        assert checkout.data['checkout_url'].startswith(
+            'https://checkout.sandbox.invalid/'
+        )
+        payment.refresh_from_db()
+        assert payment.status == 'pending'
+        assert payment.transaction_id == ''
+
+        payload = json.dumps({
+            'event_id': 'sandbox-event-200',
+            'payment_reference': payment.payment_reference,
+            'status': 'succeeded',
+            'amount': '200.00',
+            'currency': 'GBP',
+            'transaction_id': 'sandbox-transaction-200',
+        }, separators=(',', ':')).encode()
+        signature = sign_test_webhook(payload)
+        webhook_url = reverse(
+            'payment-gateway-webhook',
+            kwargs={'provider': 'sandbox-test'},
+        )
+
+        first = APIClient().post(
+            webhook_url,
+            data=payload,
+            content_type='application/json',
+            HTTP_X_SANDBOX_SIGNATURE=signature,
+        )
+        assert first.status_code == 200
+        payment.refresh_from_db()
+        sample_booking.refresh_from_db()
+        assert payment.status == 'completed'
+        assert payment.transaction_id == 'sandbox-transaction-200'
+        assert sample_booking.payment_status == 'paid'
+        assert GatewayEvent.objects.filter(
+            provider='sandbox-test',
+            event_id='sandbox-event-200',
+            processed_at__isnull=False,
+        ).count() == 1
+
+        duplicate = APIClient().post(
+            webhook_url,
+            data=payload,
+            content_type='application/json',
+            HTTP_X_SANDBOX_SIGNATURE=signature,
+        )
+        assert duplicate.status_code == 200
+        assert GatewayEvent.objects.filter(
+            provider='sandbox-test',
+            event_id='sandbox-event-200',
+        ).count() == 1
+
+    def test_sandbox_webhook_rejects_invalid_signature(
+        self, settings, sample_booking
+    ):
+        from django.urls import reverse
+        from rest_framework.test import APIClient
+
+        self._configure_sandbox(settings)
+        payment = Payment.objects.create(
+            booking=sample_booking,
+            amount='200.00',
+            currency='GBP',
+            status='pending',
+        )
+        response = APIClient().post(
+            reverse(
+                'payment-gateway-webhook',
+                kwargs={'provider': 'sandbox-test'},
+            ),
+            data=b'{"event_id":"forged"}',
+            content_type='application/json',
+            HTTP_X_SANDBOX_SIGNATURE='invalid',
+        )
+        payment.refresh_from_db()
+        assert response.status_code == 400
+        assert payment.status == 'pending'
+        assert payment.transaction_id == ''
+
+    def test_sandbox_adapter_cannot_be_loaded_outside_test_mode(self, settings):
+        from payments.gateways import GatewayConfigurationError
+        from payments.testing import SandboxTestGateway
+
+        settings.TESTING = False
+        with pytest.raises(GatewayConfigurationError):
+            SandboxTestGateway()
