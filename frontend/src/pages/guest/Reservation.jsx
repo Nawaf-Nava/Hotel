@@ -56,7 +56,6 @@ const Reservation = () => {
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
   const {
-    cartItems,
     reservationDates,
     updateReservationDates,
     getCartItemsArray,
@@ -69,7 +68,6 @@ const Reservation = () => {
     calculateItemServicesTotal,
     calculateItemTotal,
     getCartTotal,
-    getTotalRooms,
     getTotalGuests,
     getCartHotel,
     roomCount,
@@ -493,7 +491,7 @@ const Reservation = () => {
                 Rooms ({roomCount})
               </Typography>
 
-              {items.map((item, index) => {
+              {items.map((item) => {
                 const itemTotal = calculateItemTotal(item);
                 const servicesTotal = calculateItemServicesTotal(item);
                 const isServicesExpanded = expandedServices[item.key];
