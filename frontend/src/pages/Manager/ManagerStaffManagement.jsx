@@ -20,7 +20,6 @@ import {
   Divider,
   CircularProgress,
   alpha,
-  useTheme,
   Dialog,
   DialogContent,
   DialogActions,
@@ -43,7 +42,7 @@ import {
 import authService from '../../services/authService';
 import UserFormModal from '../../components/admin/UserFormModal';
 
-const StatsCard = ({ title, value, icon: Icon, color, subtitle }) => {
+const StatsCard = ({ title, value, icon, color, subtitle }) => {
   return (
     <Card
       elevation={0}
@@ -81,7 +80,7 @@ const StatsCard = ({ title, value, icon: Icon, color, subtitle }) => {
               boxShadow: `0 4px 14px ${alpha(color, 0.4)}`,
             }}
           >
-            <Icon sx={{ fontSize: 28, color: '#fff' }} />
+            <Box component={icon} sx={{ fontSize: 28, color: '#fff' }} />
           </Avatar>
         </Box>
       </CardContent>
@@ -90,7 +89,6 @@ const StatsCard = ({ title, value, icon: Icon, color, subtitle }) => {
 };
 
 const ManagerStaffManagement = () => {
-  const theme = useTheme();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
