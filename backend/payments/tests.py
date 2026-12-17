@@ -1349,3 +1349,30 @@ def test_external_booking_charge_updates_paid_invoice_and_payment_state(sample_b
     assert booking.amount_due == Decimal('100.00')
     assert booking.payment_status == 'paid'
 
+@pytest.mark.django_db
+def test_hosted_checkout_payment_cannot_be_manually_confirmed(
+    staff_client, sample_booking
+):
+    from django.urls import reverse
+    from rest_framework import status as http_status
+    from payments.models import Payment
+
+    payment = Payment.objects.create(
+        booking=sample_booking,
+        amount=Decimal('50.00'),
+        status='pending',
+        gateway_response={
+            'provider': 'sandbox',
+            'checkout_session_id': 'session-123',
+        },
+    )
+    response = staff_client.post(
+        reverse('payment-process', args=[payment.id]),
+        {},
+        format='json',
+    )
+    assert response.status_code == http_status.HTTP_409_CONFLICT
+    payment.refresh_from_db()
+    assert payment.status == 'pending'
+    assert payment.processed_at is None
+
