@@ -665,13 +665,26 @@ class OrderViewSet(viewsets.ModelViewSet):
                 {'q': 'Enter at least 3 characters to search guest records.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        try:
+            hotel_id = int(request.query_params.get('hotel'))
+        except (TypeError, ValueError):
+            return Response(
+                {'hotel': 'Select a hotel before searching its guest records.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        from hotels.models import Hotel
+        hotel = Hotel.objects.filter(pk=hotel_id, is_active=True).first()
+        if hotel is None:
+            return Response({'hotel': 'Hotel not found or inactive.'}, status=status.HTTP_404_NOT_FOUND)
+        if not can_manage_hotel(request.user, hotel):
+            raise PermissionDenied('You do not have access to this hotel.')
 
         User = get_user_model()
-        accessible = accessible_hotels(request.user)
         guests = User.objects.filter(
             role='guest',
             is_active=True,
-            bookings__hotel__in=accessible,
+            bookings__hotel=hotel,
         ).filter(
             Q(first_name__icontains=query) |
             Q(last_name__icontains=query) |
@@ -749,9 +762,17 @@ class OrderViewSet(viewsets.ModelViewSet):
         guest_user = None
         if guest_user_id:
             try:
-                guest_user = User.objects.get(pk=guest_user_id, role='guest', is_active=True)
+                guest_user = User.objects.get(
+                    pk=guest_user_id,
+                    role='guest',
+                    is_active=True,
+                    bookings__hotel__in=hotels,
+                )
             except (User.DoesNotExist, ValueError, TypeError):
-                return Response({'guest_user_id': 'An active guest account must be selected.'}, status=status.HTTP_400_BAD_REQUEST)
+                return Response(
+                    {'guest_user_id': 'Select an active guest with a booking history in one of the selected hotels.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         serializer = OrderCreateSerializer(
             data={'rooms': rooms},
