@@ -904,6 +904,7 @@ class TestSandboxGatewayEndToEnd:
 def test_generate_invoice_for_cancelled_booking_only_bills_cancellation_fee(
     staff_client, sample_booking
 ):
+    from decimal import Decimal
     from django.urls import reverse
     from rest_framework import status as http_status
     from payments.models import CancellationFee, Invoice, InvoiceItem
