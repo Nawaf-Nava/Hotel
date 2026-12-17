@@ -174,14 +174,6 @@ const MyBookings = () => {
 
   const filteredBookings = getFilteredBookings(activeTab);
 
-  const formatDate = (dateString) => {
-    return new Date(dateString).toLocaleDateString('en-GB', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    });
-  };
-
   const formatDateShort = (dateString) => {
     return new Date(dateString).toLocaleDateString('en-GB', {
       day: 'numeric',
