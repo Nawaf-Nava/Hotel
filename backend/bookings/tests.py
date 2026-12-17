@@ -668,3 +668,62 @@ class TestPhoneBooking:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'guest_user_id' in response.data
 
+    def test_staff_creates_phone_booking_and_non_login_guest_profile(
+        self, staff_client, sample_hotel, sample_room
+    ):
+        from django.contrib.auth import get_user_model
+
+        response = staff_client.post(
+            reverse('order-phone-booking'),
+            {
+                'create_guest_account': True,
+                'rooms': [{
+                    'hotel_id': sample_hotel.id,
+                    'room_type_category': 'standard',
+                    'check_in_date': (date.today() + timedelta(days=20)).isoformat(),
+                    'check_out_date': (date.today() + timedelta(days=22)).isoformat(),
+                    'guests_count': 1,
+                }],
+                'primary_guest': {
+                    'full_name': 'New Phone Guest',
+                    'email': 'new.phone.guest@example.com',
+                    'phone': '+967711111111',
+                },
+            },
+            format='json',
+        )
+        assert response.status_code == status.HTTP_201_CREATED, response.data
+        booking = Order.objects.get(pk=response.data['id']).bookings.get()
+        guest_user = booking.user
+        assert guest_user.role == 'guest'
+        assert guest_user.email == 'new.phone.guest@example.com'
+        assert guest_user.phone_number == '+967711111111'
+        assert guest_user.email_verified is False
+        assert not guest_user.has_usable_password()
+        assert guest_user.first_name == 'New'
+        assert guest_user.last_name == 'Phone Guest'
+        guest_profile = BookingGuest.objects.get(booking=booking, guest_type='primary')
+        assert guest_profile.full_name == 'New Phone Guest'
+
+    def test_phone_booking_rejects_conflicting_guest_selection(
+        self, staff_client, guest_user, sample_hotel, sample_room
+    ):
+        response = staff_client.post(
+            reverse('order-phone-booking'),
+            {
+                'guest_user_id': guest_user.id,
+                'create_guest_account': True,
+                'rooms': [{
+                    'hotel_id': sample_hotel.id,
+                    'room_type_category': 'standard',
+                    'check_in_date': (date.today() + timedelta(days=24)).isoformat(),
+                    'check_out_date': (date.today() + timedelta(days=26)).isoformat(),
+                    'guests_count': 1,
+                }],
+                'primary_guest': {'full_name': 'Conflict Guest'},
+            },
+            format='json',
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'guest_user_id' in response.data
+
