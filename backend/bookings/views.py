@@ -626,7 +626,9 @@ class BookingViewSet(viewsets.ModelViewSet):
                 'notes': 'No-show notes must be text of at most 2000 characters.'
             })
 
-        from payments.models import CancellationFee, sync_booking_payment_status
+        from payments.models import (
+            CancellationFee, Invoice, InvoiceItem, sync_booking_payment_status,
+        )
         with transaction.atomic():
             booking = Booking.objects.select_for_update(of=('self',)).get(
                 pk=booking.pk
@@ -657,6 +659,50 @@ class BookingViewSet(viewsets.ModelViewSet):
             fee = CancellationFee.create_for_booking(
                 booking, is_no_show=True
             )
+
+            invoice = Invoice.objects.select_for_update().filter(
+                booking=booking
+            ).exclude(status='cancelled').order_by('-created_at', '-id').first()
+            invoice_adjusted = False
+            if invoice:
+                InvoiceItem.objects.filter(
+                    invoice=invoice,
+                    item_type='room_charge',
+                ).delete()
+                InvoiceItem.objects.filter(
+                    invoice=invoice,
+                    source_type='booking_selection',
+                ).delete()
+                if fee.fee_amount > 0:
+                    InvoiceItem.objects.create(
+                        invoice=invoice,
+                        item_type='cancellation_fee',
+                        description='No-show Fee (100% of booking value)',
+                        quantity=1,
+                        unit_price=fee.fee_amount,
+                        total_price=fee.fee_amount,
+                        date=fee.cancellation_date.date(),
+                    )
+                from django.db.models import Sum
+                invoice.subtotal = invoice.items.aggregate(
+                    total=Sum('total_price')
+                )['total'] or Decimal('0.00')
+                invoice.discount_amount = Decimal('0.00')
+                invoice.total_amount = invoice.subtotal + invoice.tax_amount
+                if invoice.total_amount > 0 and invoice.amount_paid >= invoice.total_amount:
+                    invoice.status = 'paid'
+                elif invoice.amount_paid > 0:
+                    invoice.status = 'partially_paid'
+                elif invoice.issued_date:
+                    invoice.status = 'issued'
+                else:
+                    invoice.status = 'draft'
+                invoice.save(update_fields=[
+                    'subtotal', 'discount_amount', 'total_amount',
+                    'status', 'updated_at',
+                ])
+                invoice_adjusted = True
+
             sync_booking_payment_status(booking)
 
             if booking.room_id:
@@ -670,7 +716,10 @@ class BookingViewSet(viewsets.ModelViewSet):
                 hotel=booking.hotel,
                 description=f'Booking {booking.booking_reference} marked as no-show',
                 severity='warning',
-                metadata={'no_show_fee': str(fee.fee_amount)},
+                metadata={
+                    'no_show_fee': str(fee.fee_amount),
+                    'invoice_adjusted': invoice_adjusted,
+                },
             )
 
         return Response({
