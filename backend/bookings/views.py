@@ -772,12 +772,12 @@ class OrderViewSet(viewsets.ModelViewSet):
         guest_user = None
         if guest_user_id:
             try:
-                guest_user = User.objects.get(
+                guest_user = User.objects.filter(
                     pk=guest_user_id,
                     role='guest',
                     is_active=True,
                     bookings__hotel__in=hotels,
-                )
+                ).distinct().get()
             except (User.DoesNotExist, ValueError, TypeError):
                 return Response(
                     {'guest_user_id': 'Select an active guest with a booking history in one of the selected hotels.'},
