@@ -1131,11 +1131,14 @@ def test_send_invoice_email_includes_itemized_totals(staff_client, sample_bookin
     assert 'Balance due: GBP 100.00' in body
 
 @pytest.mark.django_db
-def test_available_services_requires_hotel_and_scopes_results(staff_client, sample_hotel):
+def test_available_services_requires_hotel_and_scopes_results(staff_client, staff_user, sample_hotel):
     from decimal import Decimal
     from django.urls import reverse
     from rest_framework import status as http_status
     from hotels.models import AncillaryService, Hotel
+
+    staff_user.assigned_hotel = sample_hotel
+    staff_user.save(update_fields=['assigned_hotel'])
 
     other_hotel = Hotel.objects.create(
         name='Other Hotel',
