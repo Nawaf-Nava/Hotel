@@ -1291,3 +1291,61 @@ def test_service_charge_cannot_be_removed_below_paid_invoice_total(
     assert invoice.total_amount == Decimal('120.00')
     assert invoice.amount_paid == Decimal('120.00')
 
+@pytest.mark.django_db
+def test_external_booking_charge_updates_paid_invoice_and_payment_state(sample_booking):
+    from decimal import Decimal
+    from payments.models import Invoice, Payment
+    from payments.services import add_charge_to_booking, reverse_charge_from_booking
+
+    booking = sample_booking
+    booking.total_price = Decimal('100.00')
+    booking.subtotal_price = Decimal('100.00')
+    booking.payment_status = 'paid'
+    booking.save(update_fields=['total_price', 'subtotal_price', 'payment_status'])
+    Payment.objects.create(
+        booking=booking,
+        amount=Decimal('100.00'),
+        status='completed',
+    )
+    invoice = Invoice.objects.create(
+        booking=booking,
+        subtotal=Decimal('100.00'),
+        total_amount=Decimal('100.00'),
+        amount_paid=Decimal('100.00'),
+        status='paid',
+        issued_date=date.today(),
+        guest_name='Guest',
+        guest_email='guest@example.com',
+        hotel_name='Test Hotel',
+        hotel_address='Address',
+    )
+
+    add_charge_to_booking(
+        booking,
+        service_name='Restaurant order',
+        amount=Decimal('25.00'),
+        item_type='restaurant',
+        source_type='restaurant_order',
+        source_id=12345,
+    )
+    invoice.refresh_from_db()
+    booking.refresh_from_db()
+    assert invoice.total_amount == Decimal('125.00')
+    assert invoice.status == 'partially_paid'
+    assert invoice.balance_due == Decimal('25.00')
+    assert booking.amount_due == Decimal('125.00')
+    assert booking.payment_status == 'partial'
+
+    reversed_amount = reverse_charge_from_booking(
+        booking,
+        source_type='restaurant_order',
+        source_id=12345,
+    )
+    invoice.refresh_from_db()
+    booking.refresh_from_db()
+    assert reversed_amount == Decimal('25.00')
+    assert invoice.total_amount == Decimal('100.00')
+    assert invoice.status == 'paid'
+    assert booking.amount_due == Decimal('100.00')
+    assert booking.payment_status == 'paid'
+
