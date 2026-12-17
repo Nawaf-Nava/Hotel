@@ -36,7 +36,7 @@ const PasswordReset = () => {
         } else {
           setServerError(response.error);
         }
-      } catch (error) {
+      } catch {
         setServerError('An unexpected error occurred. Please try again later.');
       } finally {
         setSubmitting(false);
