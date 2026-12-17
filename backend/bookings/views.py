@@ -194,8 +194,8 @@ class BookingViewSet(viewsets.ModelViewSet):
                 'status', 'cancelled_at', 'cancellation_reason', 'updated_at',
             ])
 
-            # If an invoice was already issued, preserve its paid amount and
-            # append the cancellation fee as a separate, auditable charge.
+            # If an invoice already exists, reverse the cancelled stay lines
+            # and retain the paid amount plus any separately consumed services.
             invoice = Invoice.objects.select_for_update().filter(
                 booking=booking
             ).exclude(status='cancelled').order_by('-created_at', '-id').first()
