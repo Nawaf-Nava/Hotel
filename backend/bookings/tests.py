@@ -954,3 +954,27 @@ def test_order_serializer_rejects_past_check_in_date(
     assert not serializer.is_valid()
     assert 'past' in str(serializer.errors).lower()
 
+@pytest.mark.django_db
+def test_guest_cancellation_quote_uses_server_side_fee_policy(
+    authenticated_client, sample_booking
+):
+    from django.urls import reverse
+    from rest_framework import status
+    from payments.models import CancellationFee
+
+    booking = sample_booking
+    booking.check_in_date = date.today() + timedelta(days=5)
+    booking.check_out_date = booking.check_in_date + timedelta(days=2)
+    booking.total_price = Decimal('200.00')
+    booking.save(update_fields=['check_in_date', 'check_out_date', 'total_price'])
+
+    expected = CancellationFee.calculate_fee(booking)
+    response = authenticated_client.get(
+        reverse('booking-cancellation-quote', args=[booking.id])
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.data
+    assert response.data['fee_type'] == expected['fee_type']
+    assert Decimal(response.data['fee_amount']) == expected['fee_amount']
+    assert Decimal(response.data['first_night_rate']) == expected['first_night_rate']
+
