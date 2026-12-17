@@ -1625,7 +1625,7 @@ const ReportsDashboard = () => {
                       width={100}
                     />
                     <Tooltip
-                      formatter={(value, name, props) => [`${value.toFixed(1)}%`, 'Occupancy']}
+                      formatter={(value) => [`${value.toFixed(1)}%`, 'Occupancy']}
                       contentStyle={{
                         borderRadius: 8,
                         border: 'none',
@@ -1686,7 +1686,7 @@ const ReportsDashboard = () => {
                         <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                       ))}
                     </Pie>
-                    <Tooltip formatter={(value, name) => [value, 'Guests']} />
+                    <Tooltip formatter={(value) => [value, 'Guests']} />
                     <Legend
                       layout="horizontal"
                       align="center"
