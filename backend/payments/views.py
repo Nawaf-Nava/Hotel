@@ -65,8 +65,6 @@ def _require_hotel_manager_or_staff(request, booking, manager_only=False):
 
 def _sync_invoice_service_charge(charge, delete=False):
     """Keep an existing booking invoice aligned with a later staff add-on."""
-    from django.db.models import Sum
-
     invoice = Invoice.objects.select_for_update().filter(
         booking=charge.booking
     ).exclude(status='cancelled').order_by('-created_at', '-id').first()
@@ -77,8 +75,10 @@ def _sync_invoice_service_charge(charge, delete=False):
         source_type=charge.source_type,
         source_id=charge.pk,
     ).first()
+    delta = Decimal('0.00')
     if delete:
         if line:
+            delta = -Decimal(line.total_price)
             line.delete()
     else:
         values = {
@@ -93,15 +93,20 @@ def _sync_invoice_service_charge(charge, delete=False):
             'source_id': charge.pk,
         }
         if line:
+            delta = Decimal(charge.total_price) - Decimal(line.total_price)
             for field, value in values.items():
                 setattr(line, field, value)
             line.save(update_fields=list(values.keys()))
         else:
             InvoiceItem.objects.create(invoice=invoice, **values)
+            delta = Decimal(charge.total_price)
 
-    invoice.subtotal = invoice.items.aggregate(
-        total=Sum('total_price')
-    )['total'] or Decimal('0.00')
+    # Apply only the changed line amount so legacy invoices that predate
+    # itemization retain their existing balance rather than being reset.
+    invoice.subtotal = max(
+        Decimal('0.00'),
+        Decimal(invoice.subtotal) + delta,
+    )
     invoice.total_amount = (
         invoice.subtotal + invoice.tax_amount - invoice.discount_amount
     )
