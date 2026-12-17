@@ -715,6 +715,16 @@ class TestPhoneBooking:
     def test_staff_creates_phone_booking_for_existing_guest(
         self, staff_client, guest_user, sample_hotel, sample_room
     ):
+        Booking.objects.create(
+            user=guest_user,
+            hotel=sample_hotel,
+            room=sample_room,
+            check_in_date=date.today() + timedelta(days=3),
+            check_out_date=date.today() + timedelta(days=5),
+            guests_count=1,
+            total_price='150.00',
+            status='confirmed',
+        )
         response = staff_client.post(
             reverse('order-phone-booking'),
             {
@@ -864,7 +874,7 @@ class TestPhoneBooking:
         )
         response = staff_client.get(
             reverse('order-guest-search'),
-            {'q': guest_user.username[:3]},
+            {'q': guest_user.username[:3], 'hotel': sample_hotel.id},
         )
         assert response.status_code == status.HTTP_200_OK
         assert any(item['id'] == guest_user.id for item in response.data)
