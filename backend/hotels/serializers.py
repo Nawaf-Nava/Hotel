@@ -266,6 +266,8 @@ class RoomSerializer(serializers.ModelSerializer):
     class Meta:
         model = Room
         fields = '__all__'
+        # Operational state changes must go through the audited set-status action.
+        read_only_fields = ['status', 'is_available']
 
     def create(self, validated_data):
         # Auto-set bed config, occupancy, and status based on room type
@@ -407,3 +409,9 @@ class AncillaryServiceSerializer(serializers.ModelSerializer):
             'is_active', 'created_at', 'updated_at'
         ]
         read_only_fields = ['created_at', 'updated_at']
+
+
+class RoomStatusSerializer(serializers.Serializer):
+    """Validated operational status change for a physical room."""
+    status = serializers.ChoiceField(choices=Room.STATUS_CHOICES)
+    reason = serializers.CharField(max_length=500, required=False, allow_blank=True)
