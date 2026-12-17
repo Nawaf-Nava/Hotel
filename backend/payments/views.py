@@ -134,7 +134,7 @@ class PaymentViewSet(viewsets.ModelViewSet):
             )
             outstanding = max(
                 Decimal('0.00'),
-                (booking.total_price or Decimal('0.00')) - total_paid,
+                booking.amount_due - total_paid,
             )
             if amount > outstanding:
                 raise ValidationError(
@@ -298,7 +298,7 @@ class PaymentViewSet(viewsets.ModelViewSet):
             )
             outstanding = max(
                 Decimal('0.00'),
-                (booking.total_price or Decimal('0.00')) - total_paid,
+                booking.amount_due - total_paid,
             )
             if payment.amount > outstanding:
                 return Response(
@@ -728,6 +728,22 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                     )
                     subtotal += charge.total_price
 
+            if booking.additional_charges and booking.additional_charges > 0:
+                checkout_date = (
+                    booking.checked_out_at.date()
+                    if booking.checked_out_at else booking.check_out_date
+                )
+                InvoiceItem.objects.create(
+                    invoice=invoice,
+                    item_type='other',
+                    description='Additional checkout charges',
+                    quantity=1,
+                    unit_price=booking.additional_charges,
+                    total_price=booking.additional_charges,
+                    date=checkout_date,
+                )
+                subtotal += booking.additional_charges
+
             try:
                 cancellation_fee = CancellationFee.objects.get(booking=booking, waived=False)
                 InvoiceItem.objects.create(
@@ -1057,7 +1073,7 @@ class GatewayWebhookView(APIView):
                 )
                 outstanding = max(
                     Decimal('0.00'),
-                    (booking.total_price or Decimal('0.00')) - total_paid,
+                    booking.amount_due - total_paid,
                 )
                 if event_amount > outstanding:
                     return Response(
