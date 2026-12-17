@@ -6,11 +6,17 @@ from .models import Payment, Invoice, InvoiceItem, BookingServiceCharge, Cancell
 
 
 class PaymentSerializer(serializers.ModelSerializer):
+    gateway_checkout_active = serializers.SerializerMethodField()
+
+    def get_gateway_checkout_active(self, obj):
+        response = obj.gateway_response if isinstance(obj.gateway_response, dict) else {}
+        return bool(response.get('checkout_session_id'))
+
     class Meta:
         model = Payment
         fields = [
             'id', 'booking', 'invoice', 'payment_reference', 'amount', 'currency',
-            'status', 'transaction_id', 'description',
+            'status', 'transaction_id', 'description', 'gateway_checkout_active',
             'processed_by', 'processed_at', 'refund_amount', 'refund_reason',
             'refunded_at', 'created_at', 'updated_at'
         ]
