@@ -71,10 +71,9 @@ class RoomChargeAdapter:
         order.payment_status = 'charged_to_room'
         order.save(update_fields=['booking', 'room_number', 'payment_status', 'updated_at'])
 
-        booking.additional_charges = (
-            Decimal(booking.additional_charges or 0) + Decimal(order.total_amount)
-        ).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-        booking.save(update_fields=['additional_charges'])
+        # The linked BookingServiceCharge is the authoritative folio entry.
+        # Do not also increment Booking.additional_charges, which would make
+        # Booking.amount_due and later invoices count this order twice.
 
         add_charge_to_booking(
             booking,
