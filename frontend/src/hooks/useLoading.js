@@ -27,7 +27,7 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 
 const useLoading = (initialState = false) => {
   const [isLoading, setIsLoading] = useState(initialState);
-  const [loadingCount, setLoadingCount] = useState(0);
+  const loadingCount = useRef(0);
   const isMounted = useRef(true);
 
   useEffect(() => {
@@ -41,7 +41,7 @@ const useLoading = (initialState = false) => {
    */
   const startLoading = useCallback(() => {
     if (isMounted.current) {
-      setLoadingCount((prev) => prev + 1);
+      loadingCount.current += 1;
       setIsLoading(true);
     }
   }, []);
@@ -51,13 +51,10 @@ const useLoading = (initialState = false) => {
    */
   const stopLoading = useCallback(() => {
     if (isMounted.current) {
-      setLoadingCount((prev) => {
-        const newCount = Math.max(0, prev - 1);
-        if (newCount === 0) {
-          setIsLoading(false);
-        }
-        return newCount;
-      });
+      loadingCount.current = Math.max(0, loadingCount.current - 1);
+      if (loadingCount.current === 0) {
+        setIsLoading(false);
+      }
     }
   }, []);
 
@@ -66,7 +63,7 @@ const useLoading = (initialState = false) => {
    */
   const resetLoading = useCallback(() => {
     if (isMounted.current) {
-      setLoadingCount(0);
+      loadingCount.current = 0;
       setIsLoading(false);
     }
   }, []);
