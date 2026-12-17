@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
   Container,
   Typography,
@@ -23,7 +22,6 @@ import {
   TextField,
   Avatar,
   CircularProgress,
-  alpha,
 } from '@mui/material';
 import {
   Close as CloseIcon,
@@ -44,7 +42,6 @@ import { useNotification } from '../../hooks/useNotification';
 import LoadingSpinner from '../../components/loading/LoadingSpinner';
 
 const PricingDashboard = () => {
-  const navigate = useNavigate();
   const { showSuccess, showError } = useNotification();
   const [loading, setLoading] = useState(true);
   const [hotels, setHotels] = useState([]);
