@@ -1,4 +1,6 @@
 import pytest
+from rest_framework.test import APIClient
+from django.urls import reverse
 from datetime import date, timedelta
 from rest_framework.exceptions import ValidationError, PermissionDenied
 
@@ -108,3 +110,42 @@ def test_room_cannot_be_manually_marked_occupied():
         change_room_status(
             room_id=room.pk, new_status='occupied', actor=manager
         )
+
+
+
+@pytest.mark.django_db
+def test_room_status_api_uses_audited_transition_and_blocks_direct_patch():
+    User = get_user_model()
+    hotel = Hotel.objects.create(
+        name='API Operations Hotel', location='Central', address='Main Road',
+        city='Sanaa', country='Yemen'
+    )
+    manager = User.objects.create_user(
+        username='api_room_manager', email='api-manager@example.test',
+        password='StrongTestPassword123!', role='manager'
+    )
+    hotel.manager = manager
+    hotel.save(update_fields=['manager'])
+    room = Room.objects.create(hotel=hotel, room_number='R-105', floor=1)
+    client = APIClient()
+    client.force_authenticate(user=manager)
+
+    direct_patch = client.patch(
+        reverse('room-detail', args=[room.pk]),
+        {'status': 'occupied', 'is_available': False},
+        format='json',
+    )
+    assert direct_patch.status_code == 200
+    room.refresh_from_db()
+    assert room.status == 'available'
+    assert room.is_available is True
+
+    response = client.post(
+        reverse('room-set-status', args=[room.pk]),
+        {'status': 'cleaning', 'reason': 'Scheduled housekeeping'},
+        format='json',
+    )
+    assert response.status_code == 200
+    room.refresh_from_db()
+    assert room.status == 'cleaning'
+    assert room.is_available is False
