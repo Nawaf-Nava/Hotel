@@ -968,11 +968,21 @@ def test_later_staff_service_charge_updates_existing_invoice(
     from payments.models import BookingServiceCharge, Invoice, InvoiceItem
 
     booking = sample_booking
+    booking.total_price = Decimal('100.00')
+    booking.subtotal_price = Decimal('100.00')
+    booking.payment_status = 'paid'
+    booking.save(update_fields=['total_price', 'subtotal_price', 'payment_status'])
+    Payment.objects.create(
+        booking=booking,
+        amount=Decimal('100.00'),
+        status='completed',
+    )
     invoice = Invoice.objects.create(
         booking=booking,
         subtotal=Decimal('100.00'),
         total_amount=Decimal('100.00'),
-        status='issued',
+        amount_paid=Decimal('100.00'),
+        status='paid',
         issued_date=date.today(),
         guest_name='Guest',
         guest_email='guest@example.com',
@@ -1005,7 +1015,9 @@ def test_later_staff_service_charge_updates_existing_invoice(
     assert charge.total_price == Decimal('20.00')
     assert invoice.subtotal == Decimal('120.00')
     assert invoice.total_amount == Decimal('120.00')
-    assert invoice.status == ('partially_paid' if invoice.amount_paid else 'issued')
+    assert invoice.status == 'partially_paid'
+    booking.refresh_from_db()
+    assert booking.payment_status == 'partial'
     line = InvoiceItem.objects.get(
         invoice=invoice, source_type='staff_addon', source_id=charge.id,
     )
@@ -1030,6 +1042,9 @@ def test_later_staff_service_charge_updates_existing_invoice(
     invoice.refresh_from_db()
     assert invoice.subtotal == Decimal('100.00')
     assert invoice.total_amount == Decimal('100.00')
+    assert invoice.status == 'paid'
+    booking.refresh_from_db()
+    assert booking.payment_status == 'paid'
     assert not invoice.items.filter(source_type='staff_addon').exists()
 
 @pytest.mark.django_db
