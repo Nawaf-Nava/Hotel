@@ -74,10 +74,10 @@ const bookingService = {
   },
 
 
-  searchGuests: async (query) => {
+  searchGuests: async (query, hotelId) => {
     try {
       const response = await bookingsApi.get('/orders/guest-search/', {
-        params: { q: query },
+        params: { q: query, hotel: hotelId },
       });
       return { success: true, data: response.data };
     } catch (error) {
