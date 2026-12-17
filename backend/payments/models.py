@@ -239,8 +239,19 @@ class Invoice(models.Model):
 
     @property
     def balance_due(self):
-        """Calculate remaining balance"""
-        return self.total_amount - self.amount_paid
+        """Return the non-negative amount still payable on this invoice."""
+        return max(
+            Decimal('0.00'),
+            Decimal(self.total_amount or 0) - Decimal(self.amount_paid or 0),
+        )
+
+    @property
+    def credit_balance(self):
+        """Return payments held above the revised invoice total, pending refund/credit."""
+        return max(
+            Decimal('0.00'),
+            Decimal(self.amount_paid or 0) - Decimal(self.total_amount or 0),
+        )
 
 
 class InvoiceItem(models.Model):
