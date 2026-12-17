@@ -212,6 +212,18 @@ const bookingService = {
    * @param {Object} data - Cancellation data (reason)
    * @returns {Promise} API response
    */
+  getCancellationQuote: async (id) => {
+    try {
+      const response = await bookingsApi.get(`/bookings/${id}/cancellation-quote/`);
+      return { success: true, data: response.data };
+    } catch (error) {
+      return {
+        success: false,
+        error: error.response?.data || 'Failed to calculate cancellation fee',
+      };
+    }
+  },
+
   cancel: async (id, data = {}) => {
     try {
       const response = await bookingsApi.post(`/bookings/${id}/cancel/`, data);
