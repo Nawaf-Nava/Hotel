@@ -931,3 +931,26 @@ def test_order_serializer_rechecks_availability_after_initial_validation(
         check_out_date__gt=check_in,
     ).count() == 1
 
+@pytest.mark.django_db
+def test_order_serializer_rejects_past_check_in_date(
+    guest_user, sample_hotel, sample_room
+):
+    from types import SimpleNamespace
+    from bookings.serializers import OrderCreateSerializer
+    from django.utils import timezone
+
+    yesterday = timezone.localdate() - timedelta(days=1)
+    serializer = OrderCreateSerializer(
+        data={'rooms': [{
+            'hotel_id': sample_hotel.id,
+            'room_type_category': 'standard',
+            'check_in_date': yesterday.isoformat(),
+            'check_out_date': (yesterday + timedelta(days=2)).isoformat(),
+            'guests_count': 1,
+        }]},
+        context={'request': SimpleNamespace(user=guest_user)},
+    )
+
+    assert not serializer.is_valid()
+    assert 'past' in str(serializer.errors).lower()
+
