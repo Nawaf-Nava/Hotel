@@ -11,6 +11,48 @@ export const paymentService = {
     },
   }),
 
+
+  getInvoicesByBooking: async (bookingId) => {
+    try {
+      const response = await bookingsApi.get('/payments/invoices/', {
+        params: { booking: bookingId },
+      });
+      return { success: true, data: response.data };
+    } catch (error) {
+      return {
+        success: false,
+        error: error.response?.data || { message: 'Failed to fetch booking invoices' },
+      };
+    }
+  },
+
+  generateInvoice: async (bookingId) => {
+    try {
+      const response = await bookingsApi.post('/payments/invoices/generate/', {
+        booking_id: bookingId,
+        include_service_charges: true,
+      });
+      return { success: true, data: response.data };
+    } catch (error) {
+      return {
+        success: false,
+        error: error.response?.data || { message: 'Failed to generate invoice' },
+      };
+    }
+  },
+
+  sendInvoiceEmail: async (invoiceId) => {
+    try {
+      const response = await bookingsApi.post(`/payments/invoices/${invoiceId}/send_email/`);
+      return { success: true, data: response.data };
+    } catch (error) {
+      return {
+        success: false,
+        error: error.response?.data || { message: 'Failed to send invoice email' },
+      };
+    }
+  },
+
   /**
    * Get payment history for a booking.
    */
