@@ -18,7 +18,6 @@ import {
 import hotelService from '../../services/hotelService';
 
 // Airbnb-style animation timing
-const springTransition = 'all 0.3s cubic-bezier(0.2, 0, 0, 1)';
 const fastSpring = 'all 0.2s cubic-bezier(0.2, 0, 0, 1)';
 
 const HotelCard = ({ hotel, onClick }) => {
