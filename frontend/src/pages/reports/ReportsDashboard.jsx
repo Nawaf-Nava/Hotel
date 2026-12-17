@@ -85,7 +85,7 @@ const STATUS_COLORS = {
 };
 
 // Stat Card matching Dashboard style
-const StatCard = ({ title, value, subtitle, icon: Icon, color, trend, trendValue }) => (
+const StatCard = ({ title, value, subtitle, icon, color, trend, trendValue }) => (
   <Card
     elevation={0}
     sx={{
@@ -138,7 +138,7 @@ const StatCard = ({ title, value, subtitle, icon: Icon, color, trend, trendValue
             height: 56,
           }}
         >
-          <Icon sx={{ fontSize: 28 }} />
+          <Box component={icon} sx={{ fontSize: 28 }} />
         </Avatar>
       </Box>
     </CardContent>
@@ -170,7 +170,6 @@ const ReportsDashboard = () => {
   // Check user role
   const isAdmin = user?.role === 'admin';
   const isManager = user?.role === 'manager';
-  const hasAssignedHotel = user?.assigned_hotel;
 
   const dateRangeLabels = {
     '7d': 'Last 7 Days',
