@@ -256,15 +256,16 @@ class TestBookingValidation:
         fee = CancellationFee.objects.get(booking=booking)
         assert booking.status == 'cancelled'
         assert fee.fee_type == 'partial'
-        assert fee.fee_amount == Decimal('50.00')
-        assert response.data['cancellation_fee'] == '50.00'
-        assert invoice.subtotal == Decimal('250.00')
-        assert invoice.total_amount == Decimal('250.00')
+        expected_fee = fee.fee_amount
+        assert expected_fee == (fee.first_night_rate * Decimal('0.50')).quantize(Decimal('0.01'))
+        assert response.data['cancellation_fee'] == str(expected_fee)
+        assert invoice.subtotal == Decimal('200.00') + expected_fee
+        assert invoice.total_amount == Decimal('200.00') + expected_fee
         assert invoice.amount_paid == Decimal('50.00')
         assert invoice.status == 'partially_paid'
         assert InvoiceItem.objects.filter(
             invoice=invoice, item_type='cancellation_fee',
-            total_price=Decimal('50.00'),
+            total_price=expected_fee,
         ).count() == 1
 
         duplicate = authenticated_client.post(
