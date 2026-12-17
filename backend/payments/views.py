@@ -961,7 +961,15 @@ class BookingServiceChargeViewSet(viewsets.ModelViewSet):
         )
 
         with transaction.atomic():
+            booking = Booking.objects.select_for_update().get(
+                pk=serializer.validated_data['booking'].pk
+            )
+            if booking.status in ['cancelled', 'no_show']:
+                raise ValidationError({'booking': 'Cannot add services to a cancelled or no-show booking.'})
+            if service is None or service.hotel_id != booking.hotel_id:
+                raise ValidationError({'service': 'Service must belong to the booking hotel.'})
             charge = serializer.save(
+                booking=booking,
                 added_by=self.request.user,
                 service_name=service.name,
                 unit_price=unit_price,
@@ -971,28 +979,36 @@ class BookingServiceChargeViewSet(viewsets.ModelViewSet):
             _sync_invoice_service_charge(charge)
 
     def perform_update(self, serializer):
-        service = serializer.validated_data.get(
-            'service', serializer.instance.service
-        )
-        quantity = serializer.validated_data.get(
-            'quantity', serializer.instance.quantity
-        )
-        persons = serializer.validated_data.get(
-            'persons', serializer.instance.persons
-        )
-        days = serializer.validated_data.get(
-            'days', serializer.instance.days
-        )
-        if service is None or service.hotel_id != serializer.instance.booking.hotel_id:
-            raise ValidationError({'service': 'Service must belong to the booking hotel.'})
-        if serializer.instance.booking.status in ['cancelled', 'no_show']:
-            raise ValidationError({'booking': 'Cannot modify services on a cancelled or no-show booking.'})
-        unit_price, total_price = self._calculate_total(
-            service, quantity, persons, days
-        )
-
         with transaction.atomic():
+            booking = Booking.objects.select_for_update().get(
+                pk=serializer.instance.booking_id
+            )
+            requested_booking = serializer.validated_data.get('booking', booking)
+            if requested_booking.pk != booking.pk:
+                raise ValidationError({'booking': 'A service charge cannot be moved to another booking.'})
+            if booking.status in ['cancelled', 'no_show']:
+                raise ValidationError({'booking': 'Cannot modify services on a cancelled or no-show booking.'})
+
+            service = serializer.validated_data.get(
+                'service', serializer.instance.service
+            )
+            quantity = serializer.validated_data.get(
+                'quantity', serializer.instance.quantity
+            )
+            persons = serializer.validated_data.get(
+                'persons', serializer.instance.persons
+            )
+            days = serializer.validated_data.get(
+                'days', serializer.instance.days
+            )
+            if service is None or service.hotel_id != booking.hotel_id:
+                raise ValidationError({'service': 'Service must belong to the booking hotel.'})
+            unit_price, total_price = self._calculate_total(
+                service, quantity, persons, days
+            )
+
             charge = serializer.save(
+                booking=booking,
                 service=service,
                 service_name=service.name,
                 unit_price=unit_price,
