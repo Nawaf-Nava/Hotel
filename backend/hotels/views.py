@@ -19,7 +19,7 @@ from .serializers import (
     RoomTypePricingSerializer, SeasonalPricingSerializer, HotelPolicySerializer,
     GallerySerializer, GalleryImageSerializer,
     PricingCalculationRequestSerializer, RoomAvailabilityRequestSerializer,
-    AncillaryServiceSerializer
+    AncillaryServiceSerializer, RoomStatusSerializer
 )
 from .permissions import (
     IsStaffOrReadOnly, IsHotelManager, HotelObjectPermission,
@@ -154,6 +154,23 @@ class RoomViewSet(HotelScopedWriteMixin, viewsets.ModelViewSet):
             queryset = queryset.filter(is_active=is_active.lower() == 'true')
 
         return queryset
+
+    @action(detail=True, methods=['post'], url_path='set-status')
+    def set_status(self, request, pk=None):
+        """Change housekeeping/maintenance state through the audited workflow."""
+        from .services.room_operations import change_room_status
+
+        room = self.get_object()
+        serializer = RoomStatusSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        updated_room = change_room_status(
+            room_id=room.pk,
+            new_status=serializer.validated_data['status'],
+            actor=request.user,
+            request=request,
+            reason=serializer.validated_data.get('reason', ''),
+        )
+        return Response(RoomDetailSerializer(updated_room, context=self.get_serializer_context()).data)
 
 
 class RoomViewViewSet(HotelScopedWriteMixin, viewsets.ModelViewSet):
