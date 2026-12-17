@@ -278,7 +278,7 @@ const Profile = () => {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [showPasswordSection, setShowPasswordSection] = useState(false);
 
-  const [profilePicture, setProfilePicture] = useState(null);
+  const [, setProfilePicture] = useState(null);
   const [previewUrl, setPreviewUrl] = useState(null);
   const [uploadingPicture, setUploadingPicture] = useState(false);
 
@@ -346,16 +346,11 @@ const Profile = () => {
   }, [user]);
 
   const fetchProfileData = async () => {
-    try {
-      const result = await authService.getProfile();
-      if (result.success) {
-        return result.data;
-      } else {
-        throw new Error(result.error || 'Failed to fetch profile');
-      }
-    } catch (error) {
-      throw error;
+    const result = await authService.getProfile();
+    if (result.success) {
+      return result.data;
     }
+    throw new Error(result.error || 'Failed to fetch profile');
   };
 
   // Fetch saved cards
@@ -506,7 +501,7 @@ const Profile = () => {
           setProfileError('Failed to update profile picture');
           setTimeout(() => setProfileError(''), 3000);
         }
-      } catch (error) {
+      } catch  {
         setProfileError('Failed to upload profile picture');
         setTimeout(() => setProfileError(''), 3000);
       }
@@ -588,7 +583,7 @@ const Profile = () => {
           const errorMsg = result.error?.email || result.error || 'Failed to update profile.';
           setProfileError(errorMsg);
         }
-      } catch (error) {
+      } catch  {
         setProfileError('An unexpected error occurred. Please try again.');
       } finally {
         setSubmitting(false);
@@ -616,7 +611,7 @@ const Profile = () => {
         } else {
           setPasswordError(response.error || 'Password change failed.');
         }
-      } catch (error) {
+      } catch  {
         setPasswordError('Password change failed.');
       } finally {
         setSubmitting(false);
