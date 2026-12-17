@@ -1353,6 +1353,7 @@ def test_external_booking_charge_updates_paid_invoice_and_payment_state(sample_b
 def test_hosted_checkout_payment_cannot_be_manually_confirmed(
     staff_client, sample_booking
 ):
+    from decimal import Decimal
     from django.urls import reverse
     from rest_framework import status as http_status
     from payments.models import Payment
