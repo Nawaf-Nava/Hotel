@@ -410,7 +410,7 @@ class CancellationFee(models.Model):
         elif 3 <= days_before <= 14:
             fee_type, fee_percentage = 'partial', Decimal('50.00')
             fee_amount = (first_night_rate * Decimal('0.50')).quantize(Decimal('0.01'))
-        elif 0 < days_before < 3:
+        elif 0 <= days_before < 3:
             fee_type, fee_percentage = 'full_first_night', Decimal('100.00')
             fee_amount = first_night_rate.quantize(Decimal('0.01'))
         else:
