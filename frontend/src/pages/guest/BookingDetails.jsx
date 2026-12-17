@@ -75,12 +75,6 @@ const formatDate = (dateStr) => {
   });
 };
 
-const formatDateShort = (dateStr) => {
-  if (!dateStr) return '';
-  const date = new Date(dateStr);
-  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-};
-
 const calculateNights = (checkIn, checkOut) => {
   if (!checkIn || !checkOut) return 0;
   const start = new Date(checkIn);
@@ -577,7 +571,7 @@ const BookingDetails = () => {
         showError(result.error?.message || result.error?.detail || 'Failed to update booking');
         setEditStep('form');
       }
-    } catch (error) {
+    } catch {
       showError('An error occurred while updating the booking');
       setEditStep('form');
     }
