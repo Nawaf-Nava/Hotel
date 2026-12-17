@@ -382,6 +382,27 @@ class TestPaymentFlows:
         )
         assert checkout_item.total_price == Decimal('25.00')
 
+    def test_amount_due_includes_post_booking_service_charges(
+        self, sample_booking
+    ):
+        from decimal import Decimal
+        from payments.models import BookingServiceCharge
+
+        sample_booking.total_price = Decimal('120.00')
+        sample_booking.additional_charges = Decimal('25.00')
+        sample_booking.save(update_fields=['total_price', 'additional_charges'])
+        BookingServiceCharge.objects.create(
+            booking=sample_booking,
+            service_name='Restaurant order',
+            quantity=1,
+            unit_price=Decimal('15.00'),
+            total_price=Decimal('15.00'),
+            source_type='restaurant_order',
+            source_id=456,
+        )
+
+        assert sample_booking.amount_due == Decimal('160.00')
+
     def test_guest_can_initiate_payment_for_booking_and_checkout_charges(
         self, sample_booking
     ):
