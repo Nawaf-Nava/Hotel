@@ -26,6 +26,19 @@ Authentication: required. Only authorized hotel staff may create phone bookings,
 }
 ```
 
+## Existing guest lookup
+
+Staff can search existing guest accounts before creating a new phone guest:
+
+`GET /api/orders/guest-search/?q=search-term`
+
+- Requires an authenticated staff, manager, or administrator account.
+- Requires at least 3 characters.
+- Searches name, username, email, phone, and previously recorded booking-guest contact details.
+- Returns at most 10 active guest accounts.
+- Results are restricted to guests who have a booking at a hotel accessible to the requesting staff member.
+- The response includes the guest account ID and contact fields needed to confirm the selection in the phone-booking form.
+
 ## New phone guest profile
 
 For a caller without an account, omit `guest_user_id` and explicitly set `create_guest_account` to `true`. The system creates a guest profile with a generated non-identifying username and an unusable password. This profile cannot authenticate until a separate, verified account-claim or password-enrollment process is implemented.
