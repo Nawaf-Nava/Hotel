@@ -308,7 +308,7 @@ const Settings = () => {
           setProfileError('Failed to update profile picture');
           setTimeout(() => setProfileError(''), 3000);
         }
-      } catch (error) {
+      } catch {
         setProfileError('Failed to upload profile picture');
         setTimeout(() => setProfileError(''), 3000);
       }
@@ -338,7 +338,7 @@ const Settings = () => {
       } else {
         setUsernameError(result.error?.username?.[0] || result.error || 'Failed to update username');
       }
-    } catch (error) {
+    } catch {
       setUsernameError('Failed to update username');
     }
     setSavingUsername(false);
