@@ -324,7 +324,7 @@ class TestPaymentFlows:
         from decimal import Decimal
         from django.urls import reverse
         from rest_framework import status
-        from payments.models import Invoice, InvoiceItem
+        from payments.models import BookingServiceCharge, Invoice, InvoiceItem
 
         booking = sample_booking
         booking.subtotal_price = Decimal('150.00')
