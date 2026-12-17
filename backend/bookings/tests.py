@@ -271,7 +271,10 @@ class TestBookingValidation:
         assert invoice.total_amount == expected_fee
         assert not invoice.items.filter(item_type='room_charge').exists()
         assert invoice.amount_paid == Decimal('50.00')
-        assert invoice.status == 'partially_paid'
+        expected_invoice_status = (
+            'paid' if invoice.amount_paid >= invoice.total_amount else 'partially_paid'
+        )
+        assert invoice.status == expected_invoice_status
         assert InvoiceItem.objects.filter(
             invoice=invoice, item_type='cancellation_fee',
             total_price=expected_fee,
