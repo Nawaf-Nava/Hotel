@@ -63,6 +63,61 @@ def _require_hotel_manager_or_staff(request, booking, manager_only=False):
         raise PermissionDenied('You do not have access to this hotel.')
 
 
+def _sync_invoice_service_charge(charge, delete=False):
+    """Keep an existing booking invoice aligned with a later staff add-on."""
+    from django.db.models import Sum
+
+    invoice = Invoice.objects.select_for_update().filter(
+        booking=charge.booking
+    ).exclude(status='cancelled').order_by('-created_at', '-id').first()
+    if invoice is None:
+        return
+
+    line = invoice.items.filter(
+        source_type=charge.source_type,
+        source_id=charge.pk,
+    ).first()
+    if delete:
+        if line:
+            line.delete()
+    else:
+        values = {
+            'item_type': 'extra_service',
+            'description': charge.service_name,
+            'quantity': charge.quantity,
+            'unit_price': charge.unit_price,
+            'total_price': charge.total_price,
+            'date': charge.date_added,
+            'service': charge.service,
+            'source_type': charge.source_type,
+            'source_id': charge.pk,
+        }
+        if line:
+            for field, value in values.items():
+                setattr(line, field, value)
+            line.save(update_fields=list(values.keys()))
+        else:
+            InvoiceItem.objects.create(invoice=invoice, **values)
+
+    invoice.subtotal = invoice.items.aggregate(
+        total=Sum('total_price')
+    )['total'] or Decimal('0.00')
+    invoice.total_amount = (
+        invoice.subtotal + invoice.tax_amount - invoice.discount_amount
+    )
+    if invoice.amount_paid >= invoice.total_amount and invoice.total_amount > 0:
+        invoice.status = 'paid'
+    elif invoice.amount_paid > 0:
+        invoice.status = 'partially_paid'
+    elif invoice.issued_date:
+        invoice.status = 'issued'
+    else:
+        invoice.status = 'draft'
+    invoice.save(update_fields=[
+        'subtotal', 'total_amount', 'status', 'updated_at',
+    ])
+
+
 class PaymentViewSet(viewsets.ModelViewSet):
     """ViewSet for managing payments"""
     serializer_class = PaymentSerializer
@@ -853,6 +908,8 @@ class BookingServiceChargeViewSet(viewsets.ModelViewSet):
             raise ValidationError({'booking': 'Booking is required.'})
         if not can_manage_hotel(request.user, booking.hotel):
             raise PermissionDenied('You do not have access to this hotel.')
+        if booking.status in ['cancelled', 'no_show']:
+            raise ValidationError({'booking': 'Cannot add services to a cancelled or no-show booking.'})
         if service is None:
             raise ValidationError({'service': 'Service is required.'})
         if service.hotel_id != booking.hotel_id:
@@ -874,31 +931,70 @@ class BookingServiceChargeViewSet(viewsets.ModelViewSet):
         _require_hotel_manager_or_staff(request, charge.booking)
         return super().destroy(request, *args, **kwargs)
 
+    @staticmethod
+    def _calculate_total(service, quantity, persons, days):
+        unit_price = Decimal(service.price)
+        if service.pricing_type == 'per_booking':
+            total = unit_price * quantity
+        elif service.pricing_type == 'per_person':
+            total = unit_price * persons * quantity
+        elif service.pricing_type == 'per_person_per_day':
+            total = unit_price * persons * days * quantity
+        elif service.pricing_type == 'per_day':
+            total = unit_price * days * quantity
+        else:
+            total = unit_price * quantity
+        return unit_price, total.quantize(Decimal('0.01'))
+
     def perform_create(self, serializer):
-        service = serializer.validated_data.get('service')
+        service = serializer.validated_data['service']
         quantity = serializer.validated_data.get('quantity', 1)
         persons = serializer.validated_data.get('persons', 1)
         days = serializer.validated_data.get('days', 1)
-
-        unit_price = service.price
-        if service.pricing_type == 'per_booking':
-            total_price = unit_price * quantity
-        elif service.pricing_type == 'per_person':
-            total_price = unit_price * persons * quantity
-        elif service.pricing_type == 'per_person_per_day':
-            total_price = unit_price * persons * days * quantity
-        elif service.pricing_type == 'per_day':
-            total_price = unit_price * days * quantity
-        else:
-            total_price = unit_price * quantity
-
-        serializer.save(
-            added_by=self.request.user,
-            service_name=service.name,
-            unit_price=unit_price,
-            total_price=total_price,
-            source_type='staff_addon',
+        unit_price, total_price = self._calculate_total(
+            service, quantity, persons, days
         )
+
+        with transaction.atomic():
+            charge = serializer.save(
+                added_by=self.request.user,
+                service_name=service.name,
+                unit_price=unit_price,
+                total_price=total_price,
+                source_type='staff_addon',
+            )
+            _sync_invoice_service_charge(charge)
+
+    def perform_update(self, serializer):
+        service = serializer.validated_data.get(
+            'service', serializer.instance.service
+        )
+        quantity = serializer.validated_data.get(
+            'quantity', serializer.instance.quantity
+        )
+        persons = serializer.validated_data.get(
+            'persons', serializer.instance.persons
+        )
+        days = serializer.validated_data.get(
+            'days', serializer.instance.days
+        )
+        unit_price, total_price = self._calculate_total(
+            service, quantity, persons, days
+        )
+
+        with transaction.atomic():
+            charge = serializer.save(
+                service=service,
+                service_name=service.name,
+                unit_price=unit_price,
+                total_price=total_price,
+            )
+            _sync_invoice_service_charge(charge)
+
+    def perform_destroy(self, instance):
+        with transaction.atomic():
+            _sync_invoice_service_charge(instance, delete=True)
+            instance.delete()
 
     @action(detail=False, methods=['get'])
     def available_services(self, request):
