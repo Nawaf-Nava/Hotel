@@ -191,9 +191,16 @@ class PaymentViewSet(viewsets.ModelViewSet):
 
         success_url = getattr(settings, 'PAYMENT_SUCCESS_URL', '')
         cancel_url = getattr(settings, 'PAYMENT_CANCEL_URL', '')
-        if not success_url or not cancel_url:
+        from urllib.parse import urlsplit
+        if (
+            not success_url or not cancel_url
+            or any(
+                urlsplit(value).scheme != 'https' or not urlsplit(value).netloc
+                for value in (success_url, cancel_url)
+            )
+        ):
             return Response(
-                {'detail': 'Hosted checkout return URLs are not configured.'},
+                {'detail': 'Valid HTTPS hosted-checkout return URLs are not configured.'},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
@@ -219,7 +226,6 @@ class PaymentViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_502_BAD_GATEWAY,
             )
 
-        from urllib.parse import urlsplit
         checkout_url = getattr(session, 'checkout_url', '')
         session_id = getattr(session, 'provider_session_id', '')
         parsed_url = urlsplit(checkout_url)
