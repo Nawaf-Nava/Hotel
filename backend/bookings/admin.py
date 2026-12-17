@@ -20,6 +20,40 @@ class PromoCodeAdmin(admin.ModelAdmin):
     search_fields = ('code', 'description')
     readonly_fields = ('created_at', 'updated_at')
 
+    def _can_manage_promotions(self, user):
+        return user.is_superuser or getattr(user, 'role', None) == 'manager'
+
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request)
+        if request.user.is_superuser:
+            return queryset
+        if getattr(request.user, 'role', None) == 'manager':
+            return queryset.filter(hotel__manager=request.user)
+        return queryset.none()
+
+    def has_module_permission(self, request):
+        return self._can_manage_promotions(request.user)
+
+    def has_view_permission(self, request, obj=None):
+        return self._can_manage_promotions(request.user)
+
+    def has_add_permission(self, request):
+        return self._can_manage_promotions(request.user)
+
+    def has_change_permission(self, request, obj=None):
+        return self._can_manage_promotions(request.user)
+
+    def has_delete_permission(self, request, obj=None):
+        # Deactivate a promotion instead of deleting its audit history.
+        return request.user.is_superuser
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == 'hotel' and not request.user.is_superuser:
+            from hotels.models import Hotel
+            kwargs['queryset'] = Hotel.objects.filter(manager=request.user)
+            kwargs['required'] = True
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
 
 @admin.register(PromoCodeRedemption)
 class PromoCodeRedemptionAdmin(admin.ModelAdmin):
@@ -31,8 +65,25 @@ class PromoCodeRedemptionAdmin(admin.ModelAdmin):
         'subtotal', 'discount_amount', 'created_at',
     )
 
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request).select_related('promo', 'booking', 'user')
+        if request.user.is_superuser:
+            return queryset
+        if getattr(request.user, 'role', None) == 'manager':
+            return queryset.filter(promo__hotel__manager=request.user)
+        return queryset.none()
+
+    def has_module_permission(self, request):
+        return request.user.is_superuser or getattr(request.user, 'role', None) == 'manager'
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_superuser or getattr(request.user, 'role', None) == 'manager'
+
     def has_add_permission(self, request):
         return False
 
     def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
         return False
