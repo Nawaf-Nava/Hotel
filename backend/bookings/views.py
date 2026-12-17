@@ -141,7 +141,7 @@ class BookingViewSet(viewsets.ModelViewSet):
         descriptions = {
             'free': 'Free cancellation (more than 14 days notice)',
             'partial': '50% of first-night room charges (3-14 days notice)',
-            'full_first_night': '100% of first-night room charges (less than 72 hours notice)',
+            'full_first_night': '100% of first-night room charges (within 3 calendar days)',
             'full_booking': '100% of the booking value (check-in date reached or passed)',
         }
         return fee['fee_amount'], fee_type, descriptions[fee_type]
@@ -160,7 +160,7 @@ class BookingViewSet(viewsets.ModelViewSet):
         descriptions = {
             'free': 'Free cancellation (more than 14 days notice)',
             'partial': '50% of first-night room charges (3-14 days notice)',
-            'full_first_night': '100% of first-night room charges (less than 72 hours notice)',
+            'full_first_night': '100% of first-night room charges (within 3 calendar days)',
             'full_booking': '100% of the booking value (check-in date has passed)',
         }
         return Response({
