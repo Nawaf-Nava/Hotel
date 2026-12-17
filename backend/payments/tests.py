@@ -555,3 +555,75 @@ class TestPaymentGatewayContract:
         settings.PAYMENT_GATEWAY_PROVIDERS = {}
         with pytest.raises(GatewayNotConfigured):
             get_webhook_gateway("untrusted-provider")
+
+
+@pytest.mark.django_db
+class TestGatewayCheckoutAndWebhook:
+    def test_checkout_is_unavailable_without_provider_configuration(
+        self, settings, sample_booking
+    ):
+        from django.urls import reverse
+        from rest_framework.test import APIClient
+
+        settings.PAYMENT_GATEWAY_CLASS = ''
+        settings.PAYMENT_SUCCESS_URL = 'https://example.test/payment/success'
+        settings.PAYMENT_CANCEL_URL = 'https://example.test/payment/cancel'
+        payment = Payment.objects.create(
+            booking=sample_booking,
+            amount='25.00',
+            status='pending',
+        )
+        client = APIClient()
+        client.force_authenticate(user=sample_booking.user)
+        response = client.post(
+            reverse('payment-checkout', kwargs={'pk': payment.pk}),
+            {},
+            format='json',
+        )
+        assert response.status_code == 503
+        payment.refresh_from_db()
+        assert payment.status == 'pending'
+        assert not payment.transaction_id
+
+    def test_unregistered_webhook_provider_is_rejected(self, settings):
+        from django.urls import reverse
+        from rest_framework.test import APIClient
+
+        settings.PAYMENT_GATEWAY_PROVIDERS = {}
+        response = APIClient().post(
+            reverse(
+                'payment-gateway-webhook',
+                kwargs={'provider': 'unregistered-provider'},
+            ),
+            data=b'{}',
+            content_type='application/json',
+        )
+        assert response.status_code == 404
+
+    def test_gateway_event_provider_event_pair_is_unique(self, sample_booking):
+        from django.db import IntegrityError, transaction
+        from payments.models import GatewayEvent
+
+        payment = Payment.objects.create(
+            booking=sample_booking,
+            amount='25.00',
+            status='pending',
+        )
+        GatewayEvent.objects.create(
+            provider='test-provider',
+            event_id='evt-unique-1',
+            payment=payment,
+            event_status='succeeded',
+            amount='25.00',
+            currency='GBP',
+        )
+        with pytest.raises(IntegrityError):
+            with transaction.atomic():
+                GatewayEvent.objects.create(
+                    provider='test-provider',
+                    event_id='evt-unique-1',
+                    payment=payment,
+                    event_status='succeeded',
+                    amount='25.00',
+                    currency='GBP',
+                )
