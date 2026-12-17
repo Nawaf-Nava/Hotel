@@ -748,6 +748,15 @@ const Dashboard = () => {
       color: '#9c27b0',
       path: '/reports/analytics',
     },
+    ...(user?.role === 'staff' ? [
+      {
+        title: 'Phone Reservation',
+        description: 'Create a booking for a caller',
+        icon: BookingIcon,
+        color: '#00897b',
+        path: '/staff/phone-booking',
+      },
+    ] : []),
     ...(user?.role === 'admin' ? [
       {
         title: 'Manage Users',
