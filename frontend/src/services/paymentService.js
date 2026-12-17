@@ -67,6 +67,30 @@ export const paymentService = {
       };
     }
   },
+
+  process: async (paymentId) => {
+    try {
+      const response = await bookingsApi.post(`/payments/payments/${paymentId}/process/`, {});
+      return { success: true, data: response.data };
+    } catch (error) {
+      return {
+        success: false,
+        error: error.response?.data || { message: 'Failed to confirm payment' },
+      };
+    }
+  },
+
+  refund: async (paymentId, data) => {
+    try {
+      const response = await bookingsApi.post(`/payments/payments/${paymentId}/refund/`, data);
+      return { success: true, data: response.data };
+    } catch (error) {
+      return {
+        success: false,
+        error: error.response?.data || { message: 'Failed to record refund' },
+      };
+    }
+  },
 };
 
 export default paymentService;
