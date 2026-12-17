@@ -278,8 +278,8 @@ const Settings = () => {
             if (hotelResult.success) {
               setAssignedHotelName(hotelResult.data.name);
             }
-          } catch {
-            console.error('Error fetching hotel:', e);
+          } catch (error) {
+            console.error('Error fetching hotel:', error);
           }
         }
 
