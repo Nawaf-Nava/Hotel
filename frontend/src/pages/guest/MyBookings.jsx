@@ -35,7 +35,8 @@ import {
   Receipt as ReceiptIcon,
 } from '@mui/icons-material';
 import Hero from '../../components/landing/Hero';
-import { bookingService } from '../../services';
+import { bookingService, paymentService } from '../../services';
+import { printInvoice } from '../../utils/invoicePrint';
 import { useNotification } from '../../hooks/useNotification';
 import { useAuth } from '../../context/AuthContext';
 
@@ -120,329 +121,34 @@ const MyBookings = () => {
     setCancelling(false);
   };
 
-  const handleDownloadInvoice = (booking, e) => {
+  const handleDownloadInvoice = async (booking, e) => {
     e.stopPropagation();
-
-    const nights = calculateNights(booking.check_in_date, booking.check_out_date);
-    const roomTotal = parseFloat(booking.total_price || 0);
-    const servicesTotal = booking.service_charges?.reduce((sum, s) => sum + parseFloat(s.total_price || 0), 0) || 0;
-    const additionalCharges = parseFloat(booking.additional_charges || 0);
-    const grandTotal = roomTotal + servicesTotal + additionalCharges;
-
-    // Build services rows if any
-    const serviceRows = booking.service_charges?.map(s => `
-      <tr>
-        <td style="padding: 10px 15px; border-bottom: 1px solid #f0f0f0;">${s.service_name || 'Service'}</td>
-        <td style="padding: 10px 15px; border-bottom: 1px solid #f0f0f0; text-align: center;">${s.quantity || 1}</td>
-        <td style="padding: 10px 15px; border-bottom: 1px solid #f0f0f0; text-align: right;">£${parseFloat(s.unit_price || 0).toFixed(2)}</td>
-        <td style="padding: 10px 15px; border-bottom: 1px solid #f0f0f0; text-align: right;">£${parseFloat(s.total_price || 0).toFixed(2)}</td>
-      </tr>
-    `).join('') || '';
-
     const printWindow = window.open('', '_blank');
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>Invoice - ${booking.booking_reference}</title>
-          <style>
-            @page { size: A4; margin: 15mm; }
-            * { box-sizing: border-box; margin: 0; padding: 0; }
-            body {
-              font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
-              color: #333;
-              line-height: 1.5;
-              padding: 40px;
-              max-width: 800px;
-              margin: 0 auto;
-            }
-            .header {
-              display: flex;
-              justify-content: space-between;
-              align-items: flex-start;
-              margin-bottom: 40px;
-              padding-bottom: 20px;
-              border-bottom: 2px solid #667eea;
-            }
-            .logo {
-              font-size: 28px;
-              font-weight: 700;
-              background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-              -webkit-background-clip: text;
-              -webkit-text-fill-color: transparent;
-              background-clip: text;
-            }
-            .logo-subtitle {
-              font-size: 12px;
-              color: #666;
-              margin-top: 4px;
-            }
-            .invoice-title {
-              text-align: right;
-            }
-            .invoice-title h1 {
-              font-size: 32px;
-              font-weight: 700;
-              color: #222;
-              margin-bottom: 5px;
-            }
-            .invoice-meta {
-              font-size: 13px;
-              color: #666;
-            }
-            .invoice-meta strong {
-              color: #333;
-            }
-            .section {
-              margin-bottom: 30px;
-            }
-            .section-title {
-              font-size: 14px;
-              font-weight: 600;
-              color: #667eea;
-              text-transform: uppercase;
-              letter-spacing: 1px;
-              margin-bottom: 12px;
-            }
-            .info-grid {
-              display: grid;
-              grid-template-columns: 1fr 1fr;
-              gap: 30px;
-            }
-            .info-box {
-              background: #f8f9ff;
-              padding: 20px;
-              border-radius: 10px;
-            }
-            .info-box h3 {
-              font-size: 16px;
-              font-weight: 600;
-              color: #222;
-              margin-bottom: 10px;
-            }
-            .info-box p {
-              font-size: 14px;
-              color: #555;
-              margin-bottom: 5px;
-            }
-            .stay-details {
-              display: flex;
-              gap: 40px;
-              background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-              color: white;
-              padding: 25px;
-              border-radius: 12px;
-              margin-bottom: 30px;
-            }
-            .stay-item {
-              text-align: center;
-            }
-            .stay-item .label {
-              font-size: 11px;
-              text-transform: uppercase;
-              letter-spacing: 1px;
-              opacity: 0.8;
-              margin-bottom: 5px;
-            }
-            .stay-item .value {
-              font-size: 18px;
-              font-weight: 600;
-            }
-            table {
-              width: 100%;
-              border-collapse: collapse;
-              margin-bottom: 20px;
-            }
-            th {
-              background: #f5f7fa;
-              padding: 12px 15px;
-              text-align: left;
-              font-size: 12px;
-              font-weight: 600;
-              color: #555;
-              text-transform: uppercase;
-              letter-spacing: 0.5px;
-            }
-            th:last-child, td:last-child { text-align: right; }
-            th:nth-child(2), td:nth-child(2) { text-align: center; }
-            th:nth-child(3), td:nth-child(3) { text-align: right; }
-            td {
-              padding: 12px 15px;
-              border-bottom: 1px solid #eee;
-              font-size: 14px;
-            }
-            .totals {
-              background: #f8f9ff;
-              padding: 20px;
-              border-radius: 10px;
-            }
-            .total-row {
-              display: flex;
-              justify-content: space-between;
-              padding: 8px 0;
-              font-size: 14px;
-            }
-            .total-row.subtotal {
-              border-bottom: 1px solid #e0e0e0;
-              margin-bottom: 10px;
-              padding-bottom: 15px;
-            }
-            .total-row.grand-total {
-              font-size: 20px;
-              font-weight: 700;
-              color: #667eea;
-              border-top: 2px solid #667eea;
-              margin-top: 10px;
-              padding-top: 15px;
-            }
-            .status-badge {
-              display: inline-block;
-              padding: 6px 16px;
-              border-radius: 20px;
-              font-size: 13px;
-              font-weight: 600;
-              background: #d1fae5;
-              color: #065f46;
-            }
-            .footer {
-              margin-top: 50px;
-              padding-top: 20px;
-              border-top: 1px solid #eee;
-              text-align: center;
-              color: #888;
-              font-size: 12px;
-            }
-            .footer p {
-              margin-bottom: 5px;
-            }
-            @media print {
-              body { padding: 20px; }
-              .stay-details { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-              .info-box, .totals { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-              th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-            }
-          </style>
-        </head>
-        <body>
-          <div class="header">
-            <div>
-              <div class="logo">LuxeStay</div>
-              <div class="logo-subtitle">Premium Hotel Experience</div>
-            </div>
-            <div class="invoice-title">
-              <h1>INVOICE</h1>
-              <div class="invoice-meta">
-                <div><strong>Reference:</strong> ${booking.booking_reference}</div>
-                <div><strong>Date:</strong> ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</div>
-                <div style="margin-top: 10px;"><span class="status-badge">PAID</span></div>
-              </div>
-            </div>
-          </div>
+    if (!printWindow) {
+      showError('Allow pop-ups to open the invoice.');
+      return;
+    }
 
-          <div class="stay-details">
-            <div class="stay-item">
-              <div class="label">Check-in</div>
-              <div class="value">${formatDate(booking.check_in_date)}</div>
-            </div>
-            <div class="stay-item">
-              <div class="label">Check-out</div>
-              <div class="value">${formatDate(booking.check_out_date)}</div>
-            </div>
-            <div class="stay-item">
-              <div class="label">Duration</div>
-              <div class="value">${nights} Night${nights !== 1 ? 's' : ''}</div>
-            </div>
-            <div class="stay-item">
-              <div class="label">Guests</div>
-              <div class="value">${booking.guests_count}</div>
-            </div>
-          </div>
+    const result = await paymentService.getInvoicesByBooking(booking.id);
+    if (!result.success) {
+      printWindow.close();
+      showError(result.error?.detail || result.error?.message || 'Unable to load the invoice.');
+      return;
+    }
 
-          <div class="info-grid">
-            <div class="info-box">
-              <div class="section-title">Guest Details</div>
-              <h3>${user?.first_name || ''} ${user?.last_name || ''}</h3>
-              <p>${user?.email || booking.user_email || ''}</p>
-              ${user?.phone_number ? `<p>${user.phone_number}</p>` : ''}
-            </div>
-            <div class="info-box">
-              <div class="section-title">Hotel & Room</div>
-              <h3>${booking.hotel_name || 'Hotel'}</h3>
-              <p>${booking.hotel_city || ''}${booking.hotel_country ? `, ${booking.hotel_country}` : ''}</p>
-              <p><strong>Room:</strong> ${booking.room_number || 'N/A'} - ${booking.room_type_label || booking.room_type_requested || 'Standard'}</p>
-            </div>
-          </div>
+    const invoices = Array.isArray(result.data)
+      ? result.data
+      : result.data?.results || [];
+    const invoice = invoices.find(item =>
+      ['issued', 'paid', 'partially_paid', 'overdue'].includes(item.status)
+    );
+    if (!invoice) {
+      printWindow.close();
+      showError('The hotel has not issued an invoice for this booking yet.');
+      return;
+    }
 
-          <div class="section" style="margin-top: 30px;">
-            <div class="section-title">Charges Breakdown</div>
-            <table>
-              <thead>
-                <tr>
-                  <th>Description</th>
-                  <th>Qty</th>
-                  <th>Unit Price</th>
-                  <th>Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td><strong>Room Accommodation</strong><br><span style="color: #666; font-size: 12px;">${booking.room_type_label || booking.room_type_requested || 'Standard'} - ${nights} night${nights !== 1 ? 's' : ''}</span></td>
-                  <td>${nights}</td>
-                  <td>£${(roomTotal / nights).toFixed(2)}</td>
-                  <td><strong>£${roomTotal.toFixed(2)}</strong></td>
-                </tr>
-                ${serviceRows}
-                ${additionalCharges > 0 ? `
-                <tr>
-                  <td><strong>Additional Charges</strong><br><span style="color: #666; font-size: 12px;">Incidentals at checkout</span></td>
-                  <td>1</td>
-                  <td>£${additionalCharges.toFixed(2)}</td>
-                  <td><strong>£${additionalCharges.toFixed(2)}</strong></td>
-                </tr>
-                ` : ''}
-              </tbody>
-            </table>
-
-            <div class="totals">
-              <div class="total-row subtotal">
-                <span>Room Charges</span>
-                <span>£${roomTotal.toFixed(2)}</span>
-              </div>
-              ${servicesTotal > 0 ? `
-              <div class="total-row">
-                <span>Additional Services</span>
-                <span>£${servicesTotal.toFixed(2)}</span>
-              </div>
-              ` : ''}
-              ${additionalCharges > 0 ? `
-              <div class="total-row">
-                <span>Additional Charges</span>
-                <span>£${additionalCharges.toFixed(2)}</span>
-              </div>
-              ` : ''}
-              <div class="total-row grand-total">
-                <span>Total Paid</span>
-                <span>£${grandTotal.toFixed(2)}</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="footer">
-            <p><strong>Thank you for staying with LuxeStay!</strong></p>
-            <p>For any queries regarding this invoice, please contact our support team.</p>
-            <p style="margin-top: 15px;">This is a computer-generated invoice and does not require a signature.</p>
-          </div>
-        </body>
-      </html>
-    `);
-    printWindow.document.close();
-
-    // Small delay to ensure content is loaded before printing
-    setTimeout(() => {
-      printWindow.print();
-    }, 250);
-
-    showSuccess('Invoice ready for download');
+    printInvoice(invoice, printWindow);
   };
 
   const getFilteredBookings = (tab) => {
