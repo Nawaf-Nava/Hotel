@@ -31,6 +31,7 @@ import {
   Button,
   ListItemIcon,
   ListItemText,
+  useTheme,
 } from '@mui/material';
 import {
   Menu as MenuIcon,
@@ -69,6 +70,7 @@ const formatRelativeTime = (timestamp) => {
 };
 
 const AdminLayout = ({ children }) => {
+  const theme = useTheme();
   const { user, logout } = useAuth();
   const { notifications, unreadCount, markAsRead } = useNotificationContext();
   const navigate = useNavigate();
