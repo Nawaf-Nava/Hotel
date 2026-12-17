@@ -136,6 +136,8 @@ def sync_booking_payment_status(booking):
         new_status = 'paid'
     elif total_paid > 0:
         new_status = 'partial'
+    elif booking.payments.filter(status='pending').exists():
+        new_status = 'pending'
     elif booking.payments.filter(
         status__in=['refunded', 'partially_refunded']
     ).exists():
