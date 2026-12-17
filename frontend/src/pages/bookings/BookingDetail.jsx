@@ -74,10 +74,10 @@ const paymentStatusConfig = {
 };
 
 // Info row component for consistent styling
-const InfoRow = ({ icon: Icon, label, value, valueColor, valueBold }) => (
+const InfoRow = ({ icon, label, value, valueColor, valueBold }) => (
   <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, py: 1.25 }}>
     <Avatar sx={{ width: 32, height: 32, bgcolor: alpha('#1976d2', 0.1), color: '#1976d2' }}>
-      <Icon sx={{ fontSize: 16 }} />
+      <Box component={icon} sx={{ fontSize: 16 }} />
     </Avatar>
     <Box sx={{ flex: 1 }}>
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.25 }}>
@@ -95,7 +95,7 @@ const InfoRow = ({ icon: Icon, label, value, valueColor, valueBold }) => (
 );
 
 // Section card component
-const SectionCard = ({ icon: Icon, title, children, color = '#1976d2' }) => (
+const SectionCard = ({ icon, title, children, color = '#1976d2' }) => (
   <Card
     elevation={0}
     sx={{
@@ -119,7 +119,7 @@ const SectionCard = ({ icon: Icon, title, children, color = '#1976d2' }) => (
       }}
     >
       <Avatar sx={{ width: 36, height: 36, bgcolor: alpha(color, 0.12), color: color }}>
-        <Icon sx={{ fontSize: 20 }} />
+        <Box component={icon} sx={{ fontSize: 20 }} />
       </Avatar>
       <Typography variant="subtitle1" fontWeight={600} color="text.primary">
         {title}
