@@ -119,7 +119,7 @@ def _sync_invoice_service_charge(charge, delete=False):
         })
     invoice.subtotal = updated_subtotal
     invoice.total_amount = updated_total
-    if invoice.amount_paid >= invoice.total_amount and invoice.total_amount > 0:
+    if invoice.amount_paid > 0 and invoice.amount_paid >= invoice.total_amount:
         invoice.status = 'paid'
     elif invoice.amount_paid > 0:
         invoice.status = 'partially_paid'
@@ -541,7 +541,7 @@ class PaymentViewSet(viewsets.ModelViewSet):
                     invoice.amount_paid = (
                         Decimal(invoice.amount_paid) - refund_amount
                     ).quantize(Decimal('0.01'))
-                    if invoice.total_amount > 0 and invoice.amount_paid >= invoice.total_amount:
+                    if invoice.amount_paid > 0 and invoice.amount_paid >= invoice.total_amount:
                         invoice.status = 'paid'
                     elif invoice.amount_paid > 0:
                         invoice.status = 'partially_paid'
