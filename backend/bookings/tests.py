@@ -567,3 +567,104 @@ def test_booking_serializer_does_not_accept_client_pricing_or_promotion_fields()
     assert serializer.fields['subtotal_price'].read_only
     assert serializer.fields['discount_amount'].read_only
     assert serializer.fields['promo_code'].read_only
+
+
+@pytest.mark.django_db
+class TestPhoneBooking:
+    def test_guest_cannot_create_phone_booking(
+        self, authenticated_client, guest_user, sample_hotel, sample_room
+    ):
+        response = authenticated_client.post(
+            reverse('order-phone-booking'),
+            {
+                'guest_user_id': guest_user.id,
+                'rooms': [{
+                    'hotel_id': sample_hotel.id,
+                    'room_type_category': 'standard',
+                    'check_in_date': (date.today() + timedelta(days=5)).isoformat(),
+                    'check_out_date': (date.today() + timedelta(days=7)).isoformat(),
+                    'guests_count': 1,
+                }],
+                'primary_guest': {'full_name': 'Guest Caller'},
+            },
+            format='json',
+        )
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_staff_creates_phone_booking_for_existing_guest(
+        self, staff_client, guest_user, sample_hotel, sample_room
+    ):
+        response = staff_client.post(
+            reverse('order-phone-booking'),
+            {
+                'guest_user_id': guest_user.id,
+                'rooms': [{
+                    'hotel_id': sample_hotel.id,
+                    'room_type_category': 'standard',
+                    'check_in_date': (date.today() + timedelta(days=8)).isoformat(),
+                    'check_out_date': (date.today() + timedelta(days=10)).isoformat(),
+                    'guests_count': 1,
+                }],
+                'primary_guest': {
+                    'full_name': 'Phone Guest',
+                    'email': 'phone.guest@example.com',
+                    'phone': '+967700000000',
+                },
+            },
+            format='json',
+        )
+        assert response.status_code == status.HTTP_201_CREATED, response.data
+        order = Order.objects.get(pk=response.data['id'])
+        booking = order.bookings.get()
+        guest = BookingGuest.objects.get(booking=booking, guest_type='primary')
+        assert order.user == guest_user
+        assert booking.user == guest_user
+        assert guest.full_name == 'Phone Guest'
+        assert guest.email == 'phone.guest@example.com'
+        assert guest.phone == '+967700000000'
+
+    def test_phone_booking_rejects_invalid_guest_email(
+        self, staff_client, guest_user, sample_hotel, sample_room
+    ):
+        response = staff_client.post(
+            reverse('order-phone-booking'),
+            {
+                'guest_user_id': guest_user.id,
+                'rooms': [{
+                    'hotel_id': sample_hotel.id,
+                    'room_type_category': 'standard',
+                    'check_in_date': (date.today() + timedelta(days=12)).isoformat(),
+                    'check_out_date': (date.today() + timedelta(days=14)).isoformat(),
+                    'guests_count': 1,
+                }],
+                'primary_guest': {
+                    'full_name': 'Phone Guest',
+                    'email': 'not-an-email',
+                },
+            },
+            format='json',
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'primary_guest' in response.data
+
+    def test_phone_booking_requires_existing_guest_account(
+        self, staff_client, sample_hotel, sample_room
+    ):
+        response = staff_client.post(
+            reverse('order-phone-booking'),
+            {
+                'guest_user_id': 999999,
+                'rooms': [{
+                    'hotel_id': sample_hotel.id,
+                    'room_type_category': 'standard',
+                    'check_in_date': (date.today() + timedelta(days=16)).isoformat(),
+                    'check_out_date': (date.today() + timedelta(days=18)).isoformat(),
+                    'guests_count': 1,
+                }],
+                'primary_guest': {'full_name': 'Phone Guest'},
+            },
+            format='json',
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'guest_user_id' in response.data
+
