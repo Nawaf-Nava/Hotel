@@ -68,6 +68,18 @@ export const paymentService = {
     }
   },
 
+  createManual: async (data) => {
+    try {
+      const response = await bookingsApi.post('/payments/payments/', data);
+      return { success: true, data: response.data };
+    } catch (error) {
+      return {
+        success: false,
+        error: error.response?.data || { message: 'Failed to create manual payment record' },
+      };
+    }
+  },
+
   process: async (paymentId) => {
     try {
       const response = await bookingsApi.post(`/payments/payments/${paymentId}/process/`, {});
