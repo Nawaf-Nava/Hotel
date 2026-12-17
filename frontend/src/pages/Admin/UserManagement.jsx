@@ -134,7 +134,6 @@ const RoleBadge = ({ role }) => {
 };
 
 const UserManagement = () => {
-  const theme = useTheme();
   const { addNotification } = useNotificationContext();
   const [users, setUsers] = useState([]);
   const [filteredUsers, setFilteredUsers] = useState([]);
