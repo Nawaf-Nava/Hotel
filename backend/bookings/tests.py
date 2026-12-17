@@ -728,6 +728,38 @@ class TestPhoneBooking:
         assert 'guest_user_id' in response.data
 
 
+    def test_staff_guest_search_returns_only_guest_with_hotel_booking(
+        self, staff_client, guest_user, sample_hotel, sample_room
+    ):
+        Booking.objects.create(
+            user=guest_user,
+            hotel=sample_hotel,
+            room=sample_room,
+            check_in_date=date.today() + timedelta(days=40),
+            check_out_date=date.today() + timedelta(days=42),
+            guests_count=1,
+            total_price='150.00',
+            status='confirmed',
+        )
+        response = staff_client.get(
+            reverse('order-guest-search'),
+            {'q': guest_user.username[:3]},
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert any(item['id'] == guest_user.id for item in response.data)
+
+    def test_staff_guest_search_requires_three_characters(self, staff_client):
+        response = staff_client.get(reverse('order-guest-search'), {'q': 'ab'})
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_guest_cannot_search_staff_guest_directory(self, authenticated_client):
+        response = authenticated_client.get(
+            reverse('order-guest-search'),
+            {'q': 'guest'},
+        )
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+
 @pytest.mark.django_db
 def test_order_serializer_rejects_overlapping_room_reservation(
     guest_user, sample_hotel, sample_room
