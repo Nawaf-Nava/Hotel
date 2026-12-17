@@ -829,6 +829,9 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             invoice.subtotal = subtotal
             invoice.total_amount = subtotal + invoice.tax_amount - invoice.discount_amount
             invoice.save(update_fields=['subtotal', 'total_amount'])
+            # Generating an invoice is the staff action that issues it.
+            # Draft invoices are reserved for manually prepared records.
+            invoice.issue()
             log_event(
                 request,
                 action='invoice_generate',
