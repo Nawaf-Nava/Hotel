@@ -1130,3 +1130,45 @@ def test_send_invoice_email_includes_itemized_totals(staff_client, sample_bookin
     assert 'Discount: GBP 5.00' in body
     assert 'Balance due: GBP 100.00' in body
 
+@pytest.mark.django_db
+def test_available_services_requires_hotel_and_scopes_results(staff_client, sample_hotel):
+    from decimal import Decimal
+    from django.urls import reverse
+    from rest_framework import status as http_status
+    from hotels.models import AncillaryService, Hotel
+
+    other_hotel = Hotel.objects.create(
+        name='Other Hotel',
+        location='Other Location',
+        address='456 Other Street',
+        city='Other City',
+        country='Other Country',
+        description='Another hotel',
+        star_rating=3,
+    )
+    own_service = AncillaryService.objects.create(
+        hotel=sample_hotel,
+        name='Laundry',
+        service_type='laundry',
+        price=Decimal('10.00'),
+        pricing_type='one_time',
+        is_active=True,
+    )
+    other_service = AncillaryService.objects.create(
+        hotel=other_hotel,
+        name='Other Spa',
+        service_type='spa',
+        price=Decimal('30.00'),
+        pricing_type='one_time',
+        is_active=True,
+    )
+    url = reverse('service-charge-available-services')
+
+    missing_hotel = staff_client.get(url)
+    assert missing_hotel.status_code == http_status.HTTP_400_BAD_REQUEST
+
+    response = staff_client.get(url, {'hotel': sample_hotel.id})
+    assert response.status_code == http_status.HTTP_200_OK
+    assert [item['id'] for item in response.data] == [own_service.id]
+    assert other_service.id not in [item['id'] for item in response.data]
+
