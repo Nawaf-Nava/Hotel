@@ -243,6 +243,14 @@ class TestBookingValidation:
             hotel_name='Test Hotel',
             hotel_address='Address',
         )
+        InvoiceItem.objects.create(
+            invoice=invoice,
+            item_type='room_charge',
+            description='Original room reservation',
+            quantity=2,
+            unit_price=Decimal('100.00'),
+            total_price=Decimal('200.00'),
+        )
 
         response = authenticated_client.post(
             reverse('booking-cancel', args=[booking.id]),
@@ -259,8 +267,9 @@ class TestBookingValidation:
         expected_fee = fee.fee_amount
         assert expected_fee == (fee.first_night_rate * Decimal('0.50')).quantize(Decimal('0.01'))
         assert response.data['cancellation_fee'] == str(expected_fee)
-        assert invoice.subtotal == Decimal('200.00') + expected_fee
-        assert invoice.total_amount == Decimal('200.00') + expected_fee
+        assert invoice.subtotal == expected_fee
+        assert invoice.total_amount == expected_fee
+        assert not invoice.items.filter(item_type='room_charge').exists()
         assert invoice.amount_paid == Decimal('50.00')
         assert invoice.status == 'partially_paid'
         assert InvoiceItem.objects.filter(
