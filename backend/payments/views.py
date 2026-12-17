@@ -978,6 +978,10 @@ class BookingServiceChargeViewSet(viewsets.ModelViewSet):
         days = serializer.validated_data.get(
             'days', serializer.instance.days
         )
+        if service is None or service.hotel_id != serializer.instance.booking.hotel_id:
+            raise ValidationError({'service': 'Service must belong to the booking hotel.'})
+        if serializer.instance.booking.status in ['cancelled', 'no_show']:
+            raise ValidationError({'booking': 'Cannot modify services on a cancelled or no-show booking.'})
         unit_price, total_price = self._calculate_total(
             service, quantity, persons, days
         )
