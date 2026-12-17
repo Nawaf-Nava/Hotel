@@ -15,6 +15,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
 import base64
+import json
 import os
 import secrets
 import sys
@@ -58,6 +59,30 @@ if not SECRET_KEY:
         raise ImproperlyConfigured(
             'SECRET_KEY environment variable is required when DEBUG is False.'
         )
+
+# Payment gateway integration remains disabled unless an adapter is
+# explicitly configured through deployment environment variables.
+PAYMENT_GATEWAY_CLASS = config('PAYMENT_GATEWAY_CLASS', default='')
+PAYMENT_SUCCESS_URL = config('PAYMENT_SUCCESS_URL', default='')
+PAYMENT_CANCEL_URL = config('PAYMENT_CANCEL_URL', default='')
+try:
+    PAYMENT_GATEWAY_PROVIDERS = json.loads(
+        config('PAYMENT_GATEWAY_PROVIDERS_JSON', default='{}')
+    )
+except json.JSONDecodeError as exc:
+    raise ImproperlyConfigured(
+        'PAYMENT_GATEWAY_PROVIDERS_JSON must contain a valid JSON object.'
+    ) from exc
+if (
+    not isinstance(PAYMENT_GATEWAY_PROVIDERS, dict)
+    or any(
+        not isinstance(key, str) or not isinstance(value, str)
+        for key, value in PAYMENT_GATEWAY_PROVIDERS.items()
+    )
+):
+    raise ImproperlyConfigured(
+        'PAYMENT_GATEWAY_PROVIDERS_JSON must map provider names to adapter paths.'
+    )
 
 # Application definition
 
