@@ -12,7 +12,7 @@ from django.db import transaction
 from django.utils import timezone
 from django.db.models import Q
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 from .models import Booking, BookingGuest, CheckInRecord, Order
 from .serializers import (
@@ -396,48 +396,67 @@ class BookingViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def check_out(self, request, pk=None):
-        """
-        Process check-out for a booking.
-        """
+        """Check out a guest and record validated additional charges."""
         booking = self.get_object()
         self._require_staff(request, booking)
 
-        # Check if booking can be checked out
-        if booking.status != 'checked_in':
-            return Response(
-                {'detail': f'Cannot check out a booking with status: {booking.status}'},
-                status=status.HTTP_400_BAD_REQUEST
+        try:
+            additional_charges = Decimal(str(request.data.get('additional_charges', '0')))
+            if (
+                not additional_charges.is_finite()
+                or additional_charges < 0
+                or additional_charges > Decimal('99999999.99')
+                or additional_charges != additional_charges.quantize(Decimal('0.01'))
+            ):
+                raise InvalidOperation
+        except (InvalidOperation, TypeError, ValueError):
+            raise ValidationError({
+                'additional_charges': (
+                    'Additional charges must be a non-negative amount '
+                    'with no more than two decimal places.'
+                )
+            })
+
+        notes = str(request.data.get('notes', '') or '')
+        room_condition = str(request.data.get('room_condition', '') or '')
+
+        with transaction.atomic():
+            booking = Booking.objects.select_for_update().get(pk=booking.pk)
+            if not can_manage_hotel(request.user, booking.hotel):
+                raise PermissionDenied('You do not have access to this hotel.')
+            if booking.status != 'checked_in':
+                return Response(
+                    {'detail': f'Cannot check out a booking with status: {booking.status}'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            booking.status = 'checked_out'
+            booking.checked_out_at = timezone.now()
+            booking.checked_out_by = request.user
+            booking.check_out_notes = notes
+            booking.room_condition = room_condition
+            booking.additional_charges = additional_charges
+            booking.save(update_fields=[
+                'status', 'checked_out_at', 'checked_out_by',
+                'check_out_notes', 'room_condition', 'additional_charges',
+                'updated_at',
+            ])
+
+            # Legacy single-room bookings keep the room-level status in sync.
+            if booking.room:
+                booking.room.status = 'cleaning'
+                booking.room.save(update_fields=['status', 'updated_at'])
+
+            log_event(
+                request,
+                action='booking_check_out',
+                target=booking,
+                hotel=booking.hotel,
+                description=f'Booking {booking.booking_reference} checked out',
+                metadata={'additional_charges': str(additional_charges)},
             )
 
-        notes = request.data.get('notes', '')
-        room_condition = request.data.get('room_condition', '')
-        additional_charges = Decimal(str(request.data.get('additional_charges', 0)))
-
-        # Update booking
-        booking.status = 'checked_out'
-        booking.checked_out_at = timezone.now()
-        booking.checked_out_by = request.user
-        booking.check_out_notes = notes
-        booking.room_condition = room_condition
-        booking.additional_charges = additional_charges
-        booking.save()
-
-        # Update room status to cleaning
-        if booking.room:
-            booking.room.status = 'cleaning'
-            booking.room.save()
-
-        log_event(
-            request,
-            action='booking_check_out',
-            target=booking,
-            hotel=booking.hotel,
-            description=f'Booking {booking.booking_reference} checked out',
-            metadata={'additional_charges': str(additional_charges)},
-        )
-        # Send notification signal for check-out
         booking_checked_out.send(sender=self.__class__, booking=booking)
-
         return Response({
             'success': True,
             'message': 'Guest checked out successfully',
@@ -445,6 +464,7 @@ class BookingViewSet(viewsets.ModelViewSet):
             'checked_out_at': booking.checked_out_at,
             'checked_out_by': request.user.get_full_name() or request.user.username,
             'additional_charges': float(additional_charges),
+            'amount_due': str(booking.amount_due),
         })
 
     @action(detail=True, methods=['post'])
