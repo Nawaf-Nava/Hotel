@@ -434,7 +434,6 @@ const Dashboard = () => {
     );
 
     const trends = [];
-    const now = new Date();
     let daysBack, daysForward, groupBy;
 
     switch (period) {
