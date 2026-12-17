@@ -219,6 +219,74 @@ class TestBookingValidation:
         assert not sample_room.is_available_for_dates(check_in2, check_out2)
 
 
+    def test_api_cancellation_persists_policy_fee_and_adjusts_existing_invoice(
+        self, authenticated_client, sample_booking
+    ):
+        from payments.models import CancellationFee, Invoice, InvoiceItem
+
+        booking = sample_booking
+        booking.check_in_date = date.today() + timedelta(days=5)
+        booking.check_out_date = booking.check_in_date + timedelta(days=2)
+        booking.total_price = Decimal('200.00')
+        booking.subtotal_price = Decimal('200.00')
+        booking.save(update_fields=[
+            'check_in_date', 'check_out_date', 'total_price', 'subtotal_price',
+        ])
+        invoice = Invoice.objects.create(
+            booking=booking,
+            subtotal=Decimal('200.00'),
+            total_amount=Decimal('200.00'),
+            amount_paid=Decimal('50.00'),
+            status='partially_paid',
+            guest_name='Guest',
+            guest_email='guest@example.com',
+            hotel_name='Test Hotel',
+            hotel_address='Address',
+        )
+
+        response = authenticated_client.post(
+            reverse('booking-cancel', args=[booking.id]),
+            {'reason': 'Guest requested cancellation'},
+            format='json',
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.data
+        booking.refresh_from_db()
+        invoice.refresh_from_db()
+        fee = CancellationFee.objects.get(booking=booking)
+        assert booking.status == 'cancelled'
+        assert fee.fee_type == 'partial'
+        assert fee.fee_amount == Decimal('50.00')
+        assert response.data['cancellation_fee'] == '50.00'
+        assert invoice.subtotal == Decimal('250.00')
+        assert invoice.total_amount == Decimal('250.00')
+        assert invoice.amount_paid == Decimal('50.00')
+        assert InvoiceItem.objects.filter(
+            invoice=invoice, item_type='cancellation_fee',
+            total_price=Decimal('50.00'),
+        ).count() == 1
+
+        duplicate = authenticated_client.post(
+            reverse('booking-cancel', args=[booking.id]),
+            {'reason': 'Duplicate request'},
+            format='json',
+        )
+        assert duplicate.status_code == status.HTTP_400_BAD_REQUEST
+        assert CancellationFee.objects.filter(booking=booking).count() == 1
+
+    def test_cancellation_rejects_oversized_reason(
+        self, authenticated_client, sample_booking
+    ):
+        response = authenticated_client.post(
+            reverse('booking-cancel', args=[sample_booking.id]),
+            {'reason': 'x' * 2001},
+            format='json',
+        )
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        sample_booking.refresh_from_db()
+        assert sample_booking.status != 'cancelled'
+
+
 @pytest.mark.django_db
 class TestBookingCancellation:
     """Test booking cancellation functionality"""
