@@ -234,7 +234,7 @@ class Invoice(models.Model):
         self.total_amount = (
             self.subtotal + self.tax_amount - self.discount_amount
         )
-        if self.total_amount > 0 and self.amount_paid >= self.total_amount:
+        if self.amount_paid > 0 and self.amount_paid >= self.total_amount:
             self.status = 'paid'
         elif self.amount_paid > 0:
             self.status = 'partially_paid'
