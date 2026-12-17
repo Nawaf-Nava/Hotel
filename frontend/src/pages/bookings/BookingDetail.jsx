@@ -250,9 +250,11 @@ const BookingDetail = () => {
   // Booking total already includes selected services and applied discounts.
   // Check-out charges are stored separately and added exactly once here.
   const calculateTotal = () => {
-    const bookingTotal = parseFloat(booking?.total_price || 0);
-    const checkoutCharges = parseFloat(booking?.additional_charges || 0);
-    return (bookingTotal + checkoutCharges).toFixed(2);
+    const amountDue = parseFloat(
+      booking?.amount_due ??
+      (parseFloat(booking?.total_price || 0) + parseFloat(booking?.additional_charges || 0))
+    );
+    return amountDue.toFixed(2);
   };
 
   if (loading) {
@@ -573,7 +575,7 @@ const BookingDetail = () => {
                   {booking.service_charges && booking.service_charges.length > 0 && (
                     <InfoRow
                       icon={ServicesIcon}
-                      label="Included Services"
+                      label="Services & Add-ons"
                       value={`£${booking.service_charges.reduce((sum, s) => sum + parseFloat(s.total_price || 0), 0).toFixed(2)} (${booking.service_charges.length} service${booking.service_charges.length > 1 ? 's' : ''})`}
                     />
                   )}
