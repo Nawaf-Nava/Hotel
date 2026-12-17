@@ -420,6 +420,14 @@ class BookingSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {'check_out_date': 'Check-out date must be after check-in date.'}
             )
+        from django.utils import timezone
+        if (
+            check_in and check_in < timezone.localdate()
+            and (self.instance is None or 'check_in_date' in attrs)
+        ):
+            raise serializers.ValidationError(
+                {'check_in_date': 'Check-in date cannot be in the past.'}
+            )
         if 'guests_count' in attrs and attrs['guests_count'] < 1:
             raise serializers.ValidationError(
                 {'guests_count': 'Guests count must be at least 1.'}
@@ -857,6 +865,11 @@ class OrderCreateSerializer(serializers.Serializer):
 
             check_in = self._parse_date(room_data['check_in_date'], label)
             check_out = self._parse_date(room_data['check_out_date'], label)
+            from django.utils import timezone
+            if check_in < timezone.localdate():
+                raise serializers.ValidationError(
+                    f"{label}: check-in date cannot be in the past"
+                )
             if check_out <= check_in:
                 raise serializers.ValidationError(
                     f"{label}: check-out date must be after check-in date"
