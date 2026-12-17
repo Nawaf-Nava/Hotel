@@ -7,6 +7,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework import status
 from datetime import date, timedelta
+from decimal import Decimal
 from bookings.models import Booking, Order, BookingRoom, BookingGuest
 from hotels.models import Room
 
@@ -277,6 +278,43 @@ class TestCheckInCheckOut:
         assert sample_booking.checked_in_at is not None
         assert sample_booking.checked_in_by == staff_user
         assert sample_booking.actual_guests_checked_in == 2
+
+    def test_checkout_api_records_additional_charges_in_amount_due(
+        self, sample_booking, staff_client
+    ):
+        sample_booking.status = 'checked_in'
+        sample_booking.save(update_fields=['status'])
+
+        response = staff_client.post(
+            reverse('booking-check-out', args=[sample_booking.id]),
+            {'additional_charges': '25.50', 'room_condition': 'clean'},
+            format='json',
+        )
+
+        assert response.status_code == status.HTTP_200_OK, response.data
+        sample_booking.refresh_from_db()
+        assert sample_booking.status == 'checked_out'
+        assert sample_booking.additional_charges == Decimal('25.50')
+        assert sample_booking.amount_due == Decimal('225.50')
+        assert response.data['amount_due'] == '225.50'
+
+    @pytest.mark.parametrize('invalid_amount', ['-1.00', 'NaN', '1.234', '100000000.00'])
+    def test_checkout_api_rejects_invalid_additional_charges(
+        self, sample_booking, staff_client, invalid_amount
+    ):
+        sample_booking.status = 'checked_in'
+        sample_booking.save(update_fields=['status'])
+
+        response = staff_client.post(
+            reverse('booking-check-out', args=[sample_booking.id]),
+            {'additional_charges': invalid_amount},
+            format='json',
+        )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        sample_booking.refresh_from_db()
+        assert sample_booking.status == 'checked_in'
+        assert sample_booking.additional_charges == Decimal('0.00')
 
     def test_check_out_operation(self, sample_booking, staff_user):
         """Test checking out a booking"""
