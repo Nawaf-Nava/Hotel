@@ -76,3 +76,27 @@ The application reads these server-side settings from its environment:
 
 Do not place provider secrets in these settings unless the adapter specifically
 reads them from a dedicated secret variable. Never commit credentials.
+
+
+## Test-only sandbox adapter
+
+`payments.testing.SandboxTestGateway` is an isolated adapter for automated
+Django tests only. Its constructor refuses to run unless the project's
+`TESTING` setting is true. It returns a deliberately non-routable
+`.sandbox.invalid` checkout URL and never contacts a bank, wallet, card
+network, or external payment service.
+
+The test adapter verifies HMAC signatures for synthetic webhook payloads using
+a fixed test-only key. That key is public test data, not a production secret and
+must never be reused by a real provider integration. The adapter's refund
+operation only returns a simulated result and causes no external effect.
+
+Automated coverage exercises:
+- Creating a hosted-checkout-shaped session while leaving payment pending.
+- Settling a payment only after a correctly signed synthetic webhook.
+- Rejecting invalid webhook signatures without changing payment state.
+- Idempotently acknowledging a repeated provider event.
+- Refusing to instantiate the test adapter outside test mode.
+
+This adapter is not a payment gateway, does not prove PCI DSS compliance, and
+must never be exposed as a live checkout option.
