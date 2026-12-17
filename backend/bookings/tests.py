@@ -978,3 +978,38 @@ def test_guest_cancellation_quote_uses_server_side_fee_policy(
     assert Decimal(response.data['fee_amount']) == expected['fee_amount']
     assert Decimal(response.data['first_night_rate']) == expected['first_night_rate']
 
+@pytest.mark.django_db
+def test_booking_update_rejects_unpriced_date_and_guest_changes(sample_booking):
+    from bookings.serializers import BookingSerializer
+
+    serializer = BookingSerializer(
+        instance=sample_booking,
+        data={'check_in_date': sample_booking.check_in_date + timedelta(days=1)},
+        partial=True,
+    )
+    assert not serializer.is_valid()
+    assert 'check_in_date' in serializer.errors
+
+    serializer = BookingSerializer(
+        instance=sample_booking,
+        data={'guests_count': sample_booking.guests_count + 1},
+        partial=True,
+    )
+    assert not serializer.is_valid()
+    assert 'guests_count' in serializer.errors
+
+
+@pytest.mark.django_db
+def test_booking_update_allows_special_requests_without_repricing(sample_booking):
+    from bookings.serializers import BookingSerializer
+
+    serializer = BookingSerializer(
+        instance=sample_booking,
+        data={'special_requests': 'Late arrival requested'},
+        partial=True,
+    )
+    assert serializer.is_valid(), serializer.errors
+    updated = serializer.save()
+    assert updated.special_requests == 'Late arrival requested'
+    assert updated.total_price == sample_booking.total_price
+
