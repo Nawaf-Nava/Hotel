@@ -278,7 +278,7 @@ const Settings = () => {
             if (hotelResult.success) {
               setAssignedHotelName(hotelResult.data.name);
             }
-          } catch (e) {
+          } catch {
             console.error('Error fetching hotel:', e);
           }
         }
@@ -380,7 +380,7 @@ const Settings = () => {
           const errorMsg = result.error?.email || result.error || 'Failed to update profile.';
           setProfileError(errorMsg);
         }
-      } catch (error) {
+      } catch {
         setProfileError('An unexpected error occurred. Please try again.');
       } finally {
         setSubmitting(false);
@@ -412,7 +412,7 @@ const Settings = () => {
         } else {
           setPasswordError(response.error || 'Password change failed.');
         }
-      } catch (error) {
+      } catch {
         setPasswordError('Password change failed.');
       } finally {
         setSubmitting(false);
@@ -428,7 +428,7 @@ const Settings = () => {
         month: 'long',
         year: 'numeric'
       });
-    } catch (e) {
+    } catch {
       return dateString;
     }
   };
