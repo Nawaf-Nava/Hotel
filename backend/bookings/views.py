@@ -5,11 +5,13 @@
 from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.utils import timezone
 from django.db.models import Q
 from datetime import datetime
 from decimal import Decimal
-from .models import Booking, CheckInRecord, Order
+from .models import Booking, BookingGuest, CheckInRecord, Order
 from .serializers import (
     BookingSerializer, BookingListSerializer, BookingDetailSerializer,
     CheckInSerializer, CheckInRecordSerializer, OrderSerializer, OrderCreateSerializer
@@ -17,7 +19,7 @@ from .serializers import (
 from .permissions import IsOwnerOrStaff
 from core.signals import booking_created, booking_cancelled, booking_checked_in, booking_checked_out
 from core.permissions import (
-    is_admin, is_manager, is_staff_role, can_manage_hotel,
+    is_admin, is_manager, is_staff_role, can_manage_hotel, accessible_hotels,
 )
 from rest_framework.exceptions import PermissionDenied
 from core.audit import log_event
@@ -522,7 +524,9 @@ class OrderViewSet(viewsets.ModelViewSet):
         if is_admin(user):
             return Order.objects.all()
 
-        # Regular users and staff see only their own orders
+        # Staff can access orders containing bookings at hotels they manage.
+        if is_staff_role(user):
+            return Order.objects.filter(bookings__hotel__in=accessible_hotels(user)).distinct()
         return Order.objects.filter(user=user)
 
     def update(self, request, *args, **kwargs):
@@ -544,6 +548,73 @@ class OrderViewSet(viewsets.ModelViewSet):
         if self.action == 'create':
             return OrderCreateSerializer
         return OrderSerializer
+
+    @action(detail=False, methods=['post'], url_path='phone-booking')
+    def phone_booking(self, request):
+        """Create a booking on behalf of an existing guest after staff authorization."""
+        if not is_staff_role(request.user):
+            raise PermissionDenied('Only authorized hotel staff can create phone bookings.')
+
+        guest_user_id = request.data.get('guest_user_id')
+        if not guest_user_id:
+            return Response({'guest_user_id': 'This field is required for a phone booking.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        User = get_user_model()
+        try:
+            guest_user = User.objects.get(pk=guest_user_id, role='guest', is_active=True)
+        except (User.DoesNotExist, ValueError, TypeError):
+            return Response({'guest_user_id': 'An active guest account must be selected.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        rooms = request.data.get('rooms')
+        if not isinstance(rooms, list) or not rooms:
+            return Response({'rooms': 'At least one room is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        from hotels.models import Hotel
+        hotel_ids = set()
+        try:
+            hotel_ids = {int(item.get('hotel_id')) for item in rooms}
+        except (AttributeError, TypeError, ValueError):
+            return Response({'rooms': 'Each room must contain a valid hotel_id.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        hotels = Hotel.objects.filter(id__in=hotel_ids, is_active=True)
+        if hotels.count() != len(hotel_ids) or any(
+            not can_manage_hotel(request.user, hotel) for hotel in hotels
+        ):
+            raise PermissionDenied('You do not have access to one or more selected hotels.')
+
+        primary_guest = request.data.get('primary_guest') or {}
+        if not isinstance(primary_guest, dict) or not str(primary_guest.get('full_name', '')).strip():
+            return Response({'primary_guest': {'full_name': 'Guest full name is required.'}}, status=status.HTTP_400_BAD_REQUEST)
+        if len(str(primary_guest.get('full_name', '')).strip()) > 200:
+            return Response({'primary_guest': {'full_name': 'Must be at most 200 characters.'}}, status=status.HTTP_400_BAD_REQUEST)
+
+        serializer = OrderCreateSerializer(
+            data={'rooms': rooms},
+            context={'request': request, 'booking_user': guest_user},
+        )
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            order = serializer.save()
+            for booking in order.bookings.all():
+                BookingGuest.objects.create(
+                    booking=booking,
+                    guest_type='primary',
+                    full_name=str(primary_guest['full_name']).strip(),
+                    email=str(primary_guest.get('email', '') or '').strip(),
+                    phone=str(primary_guest.get('phone', '') or '').strip(),
+                )
+                log_event(
+                    request,
+                    action='phone_booking_create',
+                    target=booking,
+                    hotel=booking.hotel,
+                    target_user=guest_user,
+                    description=f'Phone booking {booking.booking_reference} created by staff for guest account {guest_user.pk}',
+                    metadata={'total_price': str(booking.total_price), 'channel': 'phone'},
+                )
+                booking_created.send(sender=self.__class__, booking=booking)
+
+        return Response(OrderSerializer(order, context={'request': request}).data, status=status.HTTP_201_CREATED)
 
     def create(self, request, *args, **kwargs):
         """Create an order with multiple rooms from cart"""
