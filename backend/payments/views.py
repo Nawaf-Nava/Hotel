@@ -16,7 +16,10 @@ from django.utils.dateparse import parse_date
 from decimal import Decimal, InvalidOperation
 import uuid
 
-from .models import Payment, Invoice, InvoiceItem, BookingServiceCharge, CancellationFee, SavedCard, GatewayEvent
+from .models import (
+    Payment, Invoice, InvoiceItem, BookingServiceCharge, CancellationFee,
+    SavedCard, GatewayEvent, sync_booking_payment_status,
+)
 from .gateways import GatewayNotConfigured, GatewayConfigurationError, get_payment_gateway, get_webhook_gateway
 from .serializers import (
     PaymentSerializer, InvoiceSerializer, InvoiceItemSerializer,
@@ -1011,6 +1014,7 @@ class BookingServiceChargeViewSet(viewsets.ModelViewSet):
             charge.source_id = charge.pk
             charge.save(update_fields=['source_id'])
             _sync_invoice_service_charge(charge)
+            sync_booking_payment_status(booking)
 
     def perform_update(self, serializer):
         if serializer.instance.source_type != 'staff_addon':
@@ -1052,13 +1056,18 @@ class BookingServiceChargeViewSet(viewsets.ModelViewSet):
                 source_id=serializer.instance.pk,
             )
             _sync_invoice_service_charge(charge)
+            sync_booking_payment_status(booking)
 
     def perform_destroy(self, instance):
         if instance.source_type != 'staff_addon':
             raise ValidationError({'detail': 'Only staff-added service charges can be deleted here.'})
         with transaction.atomic():
+            booking = Booking.objects.select_for_update().get(
+                pk=instance.booking_id
+            )
             _sync_invoice_service_charge(instance, delete=True)
             instance.delete()
+            sync_booking_payment_status(booking)
 
     @action(detail=False, methods=['get'])
     def available_services(self, request):
