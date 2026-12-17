@@ -266,6 +266,9 @@ class ServiceChargeSerializer(serializers.Serializer):
 class BookingDetailSerializer(serializers.ModelSerializer):
     """Serializer for booking detail view"""
     user_name = serializers.SerializerMethodField()
+    amount_due = serializers.DecimalField(
+        source='amount_due', max_digits=10, decimal_places=2, read_only=True
+    )
     user_email = serializers.CharField(source='user.email', read_only=True)
     hotel_name = serializers.CharField(source='hotel.name', read_only=True, allow_null=True)
     room_type = serializers.SerializerMethodField()
@@ -288,7 +291,7 @@ class BookingDetailSerializer(serializers.ModelSerializer):
             'check_in_date', 'check_out_date', 'number_of_nights',
             'guests_count', 'actual_guests_checked_in', 'number_of_rooms',
             'status', 'payment_status',
-            'total_price', 'subtotal_price', 'discount_amount', 'additional_charges', 'promo_code',
+            'total_price', 'amount_due', 'subtotal_price', 'discount_amount', 'additional_charges', 'promo_code',
             'special_requests',
             'cancelled_at', 'cancellation_reason',
             'checked_in_at', 'checked_in_by', 'checked_in_by_name', 'check_in_notes',
