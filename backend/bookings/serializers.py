@@ -267,7 +267,7 @@ class BookingDetailSerializer(serializers.ModelSerializer):
     """Serializer for booking detail view"""
     user_name = serializers.SerializerMethodField()
     amount_due = serializers.DecimalField(
-        source='amount_due', max_digits=10, decimal_places=2, read_only=True
+        max_digits=10, decimal_places=2, read_only=True
     )
     user_email = serializers.CharField(source='user.email', read_only=True)
     hotel_name = serializers.CharField(source='hotel.name', read_only=True, allow_null=True)
