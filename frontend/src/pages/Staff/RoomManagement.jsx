@@ -102,7 +102,6 @@ const RoomManagement = () => {
   ];
 
   // Check user role for hotel access
-  const isAdmin = user?.role === 'admin';
   const isManager = user?.role === 'manager';
   const isStaff = user?.role === 'staff';
   const hasAssignedHotel = user?.assigned_hotel;
