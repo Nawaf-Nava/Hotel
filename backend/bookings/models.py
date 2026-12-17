@@ -197,8 +197,16 @@ class Booking(models.Model):
             source_type__in=['staff_addon', 'service_request', 'restaurant_order'],
         ).aggregate(total=Sum('total_price'))['total'] or Decimal('0.00')
 
+        base_amount = Decimal(self.total_price or Decimal('0.00'))
+        if self.status in ('cancelled', 'no_show'):
+            from payments.models import CancellationFee
+            fee = CancellationFee.objects.filter(
+                booking_id=self.pk, waived=False
+            ).values_list('fee_amount', flat=True).first()
+            base_amount = Decimal(fee or Decimal('0.00'))
+
         return (
-            Decimal(self.total_price or Decimal('0.00'))
+            base_amount
             + Decimal(self.additional_charges or Decimal('0.00'))
             + Decimal(post_booking_services)
         )
