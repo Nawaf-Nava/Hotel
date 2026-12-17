@@ -381,7 +381,11 @@ class CancellationFee(models.Model):
         booking_rooms = list(booking.booking_rooms.all())
         if booking_rooms:
             first_night_rate = sum(
-                (Decimal(room.price_per_night or 0) for room in booking_rooms),
+                (
+                    Decimal(room.price_per_night or 0)
+                    for room in booking_rooms
+                    if room.check_in_date <= booking.check_in_date < room.check_out_date
+                ),
                 Decimal('0.00'),
             )
         else:
