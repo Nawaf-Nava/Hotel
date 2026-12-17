@@ -13,6 +13,7 @@ from django.utils import timezone
 from django.db.models import Q
 from datetime import datetime
 from decimal import Decimal
+from uuid import uuid4
 from .models import Booking, BookingGuest, CheckInRecord, Order
 from .serializers import (
     BookingSerializer, BookingListSerializer, BookingDetailSerializer,
@@ -553,33 +554,22 @@ class OrderViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['post'], url_path='phone-booking')
     def phone_booking(self, request):
-        """Create a booking on behalf of an existing guest after staff authorization."""
+        """Create a phone booking for an existing guest or a new non-login guest profile."""
         if not is_staff_role(request.user):
             raise PermissionDenied('Only authorized hotel staff can create phone bookings.')
-
-        guest_user_id = request.data.get('guest_user_id')
-        if not guest_user_id:
-            return Response({'guest_user_id': 'This field is required for a phone booking.'}, status=status.HTTP_400_BAD_REQUEST)
-
-        User = get_user_model()
-        try:
-            guest_user = User.objects.get(pk=guest_user_id, role='guest', is_active=True)
-        except (User.DoesNotExist, ValueError, TypeError):
-            return Response({'guest_user_id': 'An active guest account must be selected.'}, status=status.HTTP_400_BAD_REQUEST)
 
         rooms = request.data.get('rooms')
         if not isinstance(rooms, list) or not rooms:
             return Response({'rooms': 'At least one room is required.'}, status=status.HTTP_400_BAD_REQUEST)
 
         from hotels.models import Hotel
-        hotel_ids = set()
         try:
             hotel_ids = {int(item.get('hotel_id')) for item in rooms}
         except (AttributeError, TypeError, ValueError):
             return Response({'rooms': 'Each room must contain a valid hotel_id.'}, status=status.HTTP_400_BAD_REQUEST)
 
         hotels = Hotel.objects.filter(id__in=hotel_ids, is_active=True)
-        if hotels.count() != len(hotel_ids) or any(
+        if not hotel_ids or hotels.count() != len(hotel_ids) or any(
             not can_manage_hotel(request.user, hotel) for hotel in hotels
         ):
             raise PermissionDenied('You do not have access to one or more selected hotels.')
@@ -587,6 +577,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         primary_guest = request.data.get('primary_guest') or {}
         if not isinstance(primary_guest, dict) or not str(primary_guest.get('full_name', '')).strip():
             return Response({'primary_guest': {'full_name': 'Guest full name is required.'}}, status=status.HTTP_400_BAD_REQUEST)
+
         full_name = str(primary_guest.get('full_name', '')).strip()
         email = str(primary_guest.get('email', '') or '').strip()
         phone = str(primary_guest.get('phone', '') or '').strip()
@@ -602,12 +593,50 @@ class OrderViewSet(viewsets.ModelViewSet):
         if len(phone) > 20:
             return Response({'primary_guest': {'phone': 'Must be at most 20 characters.'}}, status=status.HTTP_400_BAD_REQUEST)
 
+        guest_user_id = request.data.get('guest_user_id')
+        create_guest_account = request.data.get('create_guest_account', False)
+        if not isinstance(create_guest_account, bool):
+            return Response({'create_guest_account': 'Must be a boolean.'}, status=status.HTTP_400_BAD_REQUEST)
+        if guest_user_id and create_guest_account:
+            return Response({'guest_user_id': 'Select an existing guest or request a new guest profile, not both.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not guest_user_id and not create_guest_account:
+            return Response({
+                'guest_user_id': 'Select an existing guest, or set create_guest_account to true for a new phone guest.'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        User = get_user_model()
+        guest_user = None
+        if guest_user_id:
+            try:
+                guest_user = User.objects.get(pk=guest_user_id, role='guest', is_active=True)
+            except (User.DoesNotExist, ValueError, TypeError):
+                return Response({'guest_user_id': 'An active guest account must be selected.'}, status=status.HTTP_400_BAD_REQUEST)
+
         serializer = OrderCreateSerializer(
             data={'rooms': rooms},
             context={'request': request, 'booking_user': guest_user},
         )
         serializer.is_valid(raise_exception=True)
+
         with transaction.atomic():
+            if create_guest_account:
+                name_parts = full_name.split()
+                username = f"phone_guest_{uuid4().hex}"
+                guest_user = User.objects.create_user(
+                    username=username,
+                    email=email,
+                    first_name=name_parts[0][:150],
+                    last_name=' '.join(name_parts[1:])[:150],
+                    role='guest',
+                    phone_number=phone,
+                    is_active=True,
+                    email_verified=False,
+                )
+                guest_user.set_unusable_password()
+                guest_user.save(update_fields=['password'])
+
+            # Bind the selected/created guest as booking owner while retaining staff as actor.
+            serializer.context['booking_user'] = guest_user
             order = serializer.save()
             for booking in order.bookings.all():
                 BookingGuest.objects.create(
@@ -624,7 +653,11 @@ class OrderViewSet(viewsets.ModelViewSet):
                     hotel=booking.hotel,
                     target_user=guest_user,
                     description=f'Phone booking {booking.booking_reference} created by staff for guest account {guest_user.pk}',
-                    metadata={'total_price': str(booking.total_price), 'channel': 'phone'},
+                    metadata={
+                        'total_price': str(booking.total_price),
+                        'channel': 'phone',
+                        'guest_profile_created': create_guest_account,
+                    },
                 )
                 booking_created.send(sender=self.__class__, booking=booking)
 
