@@ -266,6 +266,7 @@ class TestBookingValidation:
         assert fee.fee_type == 'partial'
         expected_fee = fee.fee_amount
         assert expected_fee == (fee.first_night_rate * Decimal('0.50')).quantize(Decimal('0.01'))
+        assert booking.amount_due == expected_fee
         assert response.data['cancellation_fee'] == str(expected_fee)
         assert invoice.subtotal == expected_fee
         assert invoice.total_amount == expected_fee
