@@ -885,7 +885,9 @@ class OrderCreateSerializer(serializers.Serializer):
         from .promotions import apply_promotion
         from django.db import transaction
 
-        user = self.context['request'].user
+        request_user = self.context['request'].user
+        user = self.context.get('booking_user') or request_user
+        actor_user = request_user
         rooms_data = validated_data['rooms']
         hotel_rooms = {}
         for room_data in rooms_data:
@@ -970,7 +972,7 @@ class OrderCreateSerializer(serializers.Serializer):
                     services = data.get('ancillary_services', []) or []
                     services_total = create_service_charges_for_booking(
                         booking, services, days=nights,
-                        guests=guests_count, added_by=user,
+                        guests=guests_count, added_by=actor_user,
                     )
                     booking_subtotal += room_total + services_total
                     BookingRoom.objects.create(
