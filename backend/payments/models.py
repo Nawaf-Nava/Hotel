@@ -372,92 +372,80 @@ class CancellationFee(models.Model):
 
     @classmethod
     def calculate_fee(cls, booking):
-        """
-        Calculate cancellation fee based on the specification:
-        - More than 14 days before check-in: Free
-        - 3-14 days before check-in: 50% of first night
-        - Less than 72 hours (3 days) before check-in: 100% of first night
-        - No-show: 100% of entire booking value
-        """
-        from bookings.pricing import calculate_room_stay_price
-
-        check_in_date = booking.check_in_date
+        """Calculate the configured cancellation fee using server-side room rates."""
         cancellation_date = timezone.now()
-        days_before = (check_in_date - cancellation_date.date()).days
+        days_before = (booking.check_in_date - cancellation_date.date()).days
 
-        # Get first night rate (multi-room aware, server-side pricing)
-        first_night_rate = None
-        try:
-            first_room = None
-            booking_room = booking.booking_rooms.first()
-            if booking_room:
-                first_room = booking_room.room
-            elif booking.room:
-                first_room = booking.room
-            if first_room:
-                first_night_rate, _ = calculate_room_stay_price(
-                    first_room,
-                    check_in_date,
-                    check_in_date + timedelta(days=1),
-                )
-        except Exception:
+        # For multi-room reservations, the first-night amount is the sum of
+        # each reserved room's nightly rate, not an average across the stay.
+        booking_rooms = list(booking.booking_rooms.all())
+        if booking_rooms:
+            first_night_rate = sum(
+                (Decimal(room.price_per_night or 0) for room in booking_rooms),
+                Decimal('0.00'),
+            )
+        else:
             first_night_rate = None
+            try:
+                from bookings.pricing import calculate_room_stay_price
+                first_room = booking.room
+                if first_room:
+                    first_night_rate, _ = calculate_room_stay_price(
+                        first_room,
+                        booking.check_in_date,
+                        booking.check_in_date + timedelta(days=1),
+                    )
+            except (TypeError, ValueError):
+                first_night_rate = None
 
         if first_night_rate is None:
-            first_night_rate = (
-                booking.total_price / booking.number_of_nights
-                if booking.number_of_nights > 0
-                else booking.total_price
-            )
+            nights = max(booking.number_of_nights, 1)
+            first_night_rate = Decimal(booking.total_price or 0) / Decimal(nights)
 
-        total_booking_value = booking.total_price
-
-        # Determine fee based on days before check-in
+        total_booking_value = Decimal(booking.total_price or 0)
         if days_before > 14:
-            fee_type = 'free'
-            fee_percentage = Decimal('0')
-            fee_amount = Decimal('0')
+            fee_type, fee_percentage, fee_amount = (
+                'free', Decimal('0.00'), Decimal('0.00')
+            )
         elif 3 <= days_before <= 14:
-            fee_type = 'partial'
-            fee_percentage = Decimal('50')
-            fee_amount = first_night_rate * Decimal('0.5')
+            fee_type, fee_percentage = 'partial', Decimal('50.00')
+            fee_amount = (first_night_rate * Decimal('0.50')).quantize(Decimal('0.01'))
         elif 0 < days_before < 3:
-            fee_type = 'full_first_night'
-            fee_percentage = Decimal('100')
-            fee_amount = first_night_rate
-        else:  # No-show or past check-in date
-            fee_type = 'full_booking'
-            fee_percentage = Decimal('100')
-            fee_amount = total_booking_value
+            fee_type, fee_percentage = 'full_first_night', Decimal('100.00')
+            fee_amount = first_night_rate.quantize(Decimal('0.01'))
+        else:
+            fee_type, fee_percentage = 'full_booking', Decimal('100.00')
+            fee_amount = total_booking_value.quantize(Decimal('0.01'))
 
         return {
             'fee_type': fee_type,
             'fee_percentage': fee_percentage,
-            'fee_amount': fee_amount,
-            'first_night_rate': first_night_rate,
+            'fee_amount': fee_amount.quantize(Decimal('0.01')),
+            'first_night_rate': first_night_rate.quantize(Decimal('0.01')),
             'days_before_checkin': days_before,
             'cancellation_date': cancellation_date,
         }
 
     @classmethod
     def create_for_booking(cls, booking, is_no_show=False):
-        """Create a cancellation fee record for a booking"""
+        """Create a cancellation fee record once for a booking."""
         if is_no_show:
             fee_data = {
                 'fee_type': 'full_booking',
-                'fee_percentage': Decimal('100'),
-                'fee_amount': booking.total_price,
-                'first_night_rate': booking.total_price / booking.number_of_nights if booking.number_of_nights > 0 else booking.total_price,
+                'fee_percentage': Decimal('100.00'),
+                'fee_amount': Decimal(booking.total_price or 0).quantize(Decimal('0.01')),
+                'first_night_rate': (
+                    Decimal(booking.total_price or 0) / Decimal(max(booking.number_of_nights, 1))
+                ).quantize(Decimal('0.01')),
                 'days_before_checkin': 0,
                 'cancellation_date': timezone.now(),
             }
         else:
             fee_data = cls.calculate_fee(booking)
 
-        return cls.objects.create(
-            booking=booking,
-            **fee_data
-        )
+        fee, _ = cls.objects.get_or_create(booking=booking, defaults=fee_data)
+        return fee
+
 
 
 class SavedCard(models.Model):
