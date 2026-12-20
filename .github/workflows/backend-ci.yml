@@ -75,6 +75,7 @@ jobs:
       SECRET_KEY: 'test-secret-key-for-ci-with-at-least-fifty-characters-long-123456'
       JWT_SECRET_KEY: 'test-jwt-secret-key-for-ci-with-at-least-fifty-characters-123456'
       FIELD_ENCRYPTION_KEY: 'rIFQaW9d68pdTqlqRFx3h4ctUKPP2e6o6tSprLOv8To='
+      DB_ENGINE: django.db.backends.postgresql
       RDS_DB_NAME: test_hotel_db
       RDS_USERNAME: postgres
       RDS_PASSWORD: postgres
