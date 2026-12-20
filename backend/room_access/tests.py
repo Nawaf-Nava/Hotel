@@ -72,6 +72,13 @@ class TestSmartLockCheckInLifecycle:
             lock=credential.lock, credential=credential
         ).exists()
 
+        from payments.models import Payment
+        Payment.objects.create(
+            booking=sample_booking,
+            amount=Decimal(str(sample_booking.amount_due)),
+            status='completed',
+        )
+
         checkout = client.post(
             reverse('booking-check-out', args=[sample_booking.id]),
             {'notes': 'All good'},
