@@ -365,8 +365,15 @@ class TestCheckInCheckOut:
     def test_checkout_api_records_additional_charges_in_amount_due(
         self, sample_booking, staff_client
     ):
+        from payments.models import Payment
+
         sample_booking.status = 'checked_in'
         sample_booking.save(update_fields=['status'])
+        Payment.objects.create(
+            booking=sample_booking,
+            amount=Decimal('225.50'),
+            status='completed',
+        )
 
         response = staff_client.post(
             reverse('booking-check-out', args=[sample_booking.id]),
@@ -1104,11 +1111,16 @@ def test_checkout_updates_existing_invoice_and_recalculates_payment_status(
         amount=Decimal('100.00'),
         status='completed',
     )
+    Payment.objects.create(
+        booking=booking,
+        amount=Decimal('25.50'),
+        status='completed',
+    )
     invoice = Invoice.objects.create(
         booking=booking,
         subtotal=Decimal('100.00'),
         total_amount=Decimal('100.00'),
-        amount_paid=Decimal('100.00'),
+        amount_paid=Decimal('125.50'),
         status='paid',
         issued_date=date.today(),
         guest_name='Guest',
@@ -1128,9 +1140,9 @@ def test_checkout_updates_existing_invoice_and_recalculates_payment_status(
     booking.refresh_from_db()
     assert invoice.subtotal == Decimal('125.50')
     assert invoice.total_amount == Decimal('125.50')
-    assert invoice.amount_paid == Decimal('100.00')
-    assert invoice.balance_due == Decimal('25.50')
-    assert invoice.status == 'partially_paid'
+    assert invoice.amount_paid == Decimal('125.50')
+    assert invoice.balance_due == Decimal('0.00')
+    assert invoice.status == 'paid'
     assert InvoiceItem.objects.filter(
         invoice=invoice,
         description='Additional checkout charges',
