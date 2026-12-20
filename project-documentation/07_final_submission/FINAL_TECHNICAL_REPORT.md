@@ -1,7 +1,7 @@
 # التقرير الفني الشامل لنظام إدارة الفنادق الآمن
 
-**المقرر:** هندسة البرمجيات الآمنة  
-**الإصدار:** 1.1  
+**المقرر:** هندسة البرمجيات الآمنة
+**الإصدار:** 2.0
 **تاريخ المراجعة:** 20 ديسمبر 2026
 
 ## القسم الأول: الملخص التنفيذي
@@ -29,6 +29,29 @@
 تتوزع البنية على الواجهة، ومنطق الأعمال في Django، والوصول إلى البيانات عبر ORM وقاعدة البيانات. تُفصل الشبكات بالحاويات في Compose، وتمر الاتصالات الإنتاجية عبر Nginx/TLS. تتحقق المصادقة والصلاحيات في واجهات API والخدمات، وتتحقق قواعد المبالغ والحجوزات على الخادم.
 
 راجع [متطلبات المرحلة الأولى](../01_requirements/PHASE1_SECURITY_REQUIREMENTS.md)، و[تصميم المرحلة الثانية](../02_architecture_threat_model/PHASE2_SECURE_DESIGN_THREAT_MODEL.md)، و[سجل STRIDE](../02_architecture_threat_model/PHASE2_STRIDE_THREAT_REGISTER.csv)، و[معمارية الأمن](../02_architecture_threat_model/SECURITY_ARCHITECTURE.md).
+
+
+### مصفوفة مطابقة متطلبات الدكتور
+
+| محور التكليف | ما يغطيه المشروع أو التسليم | الحالة والدليل المطلوب |
+|---|---|---|
+| المتطلبات الأمنية والأصول وCIA | أصول النزلاء والموظفين والحجوزات والفواتير والمدفوعات والسجلات؛ السرية والسلامة والتوافر؛ المتطلبات الوظيفية وغير الوظيفية | موثق في المرحلة الأولى؛ مراجعة الامتثال القانوني وPCI DSS تبقى مطلوبة |
+| أصحاب المصلحة ومصادر التهديد | النزلاء والموظفون والإدارة والمزودون؛ هجمات خارجية وداخلية وأخطاء بشرية وسلسلة توريد | موثق في المرحلة الأولى |
+| البنية الآمنة وDFD والشبكة | طبقات العرض والمنطق والوصول للبيانات، حدود الثقة، تدفقات API وDB وRedis والتكاملات، وعزل Compose | البنية موثقة؛ مخطط الشبكة الإنتاجية وDMZ/Firewall لا يمثلان نشرًا فعليًا |
+| STRIDE وMicrosoft Threat Modeling Tool | تحليل الفئات الست وسجل تهديدات وتخفيفات | سجل STRIDE موجود؛ ملف تصدير أصلي PDF من أداة Microsoft غير موجود |
+| أنماط التصميم الآمن | Proxy وFactory وAdapter حيث توجد تطبيقات مناسبة | موثق حسب التنفيذ الفعلي؛ لا يوصف Singleton كتنفيذ ملموس إلا إذا ثبت وجوده في الكود |
+| التطوير الآمن وOWASP Top 10 | Django/DRF وReact، تحقق مدخلات، ORM، RBAC، تشفير حقول، جلسات ومراقبة | توجد ضوابط متفاوتة؛ جدول OWASP يحدد ما هو مطبق وما يحتاج فحصًا تشغيليًا |
+| المدفوعات وعمليات الفندق | احتساب الخادم، Webhook، عدم تخزين PAN/CVV، تسوية المستحقات، صلاحيات الأقفال | أجزاء من المنطق موجودة؛ لا يوجد إثبات اعتماد PCI أو مزود دفع إنتاجي |
+| الأسرار وأمن API | ملفات بيئية محلية، سياسات JWT وthrottling وCORS/CSRF | مدير أسرار مركزي وترحيل الأسرار إلى خدمة سحابية غير مثبتين؛ HTTPS يخص إعداد الإنتاج |
+| الاختبار والتحقق | اختبارات المشروع وCI وفحوص تبعيات/شفرة/صور | سجل 267 اختبارًا تاريخي غير معتمد بسبب اختلاف إصدار Django؛ يلزم حفظ نتائج حديثة ونتائج Sonar/ZAP فعلية |
+| النشر وDevSecOps والسحابة | Docker/Compose وKubernetes وملفات CI | الإعدادات موجودة؛ النشر السحابي الفعلي ولقطات نجاح المراحل غير موجودين |
+| المراقبة والاستجابة والترقيعات | سجلات وتدقيق وتنبيهات داخلية ووثائق ELK وخطة حادثة تسرب 500 بطاقة وخطة ترقيعات | سجلات Kibana الحالية Saved Searches وليست قواعد مجدولة؛ التنبيه الخارجي يحتاج تهيئة وإثبات |
+| التقرير والكود وREADME | تقرير شامل وفهرس ومستودع وREADME وملفات CI | مهيأ؛ يجب مراجعة الأسرار وسجل Git قبل الرفع النهائي |
+| العرض والفيديو | PowerPoint نهائي 26 شريحة ونص عرض حي | ملف الفيديو المسجل غير موجود؛ يلزم تسجيل العرض الحي لإكمال هذا التسليم |
+
+### مخرجات العرض التقديمي
+
+العرض المرفق مكوّن من 26 شريحة: تعريف المشروع والأصول، CIA وأصحاب المصلحة، معمارية الطبقات وتدفقات البيانات وحدود الثقة، سجل STRIDE، أنماط التصميم، المصادقة والتفويض والمدفوعات، ضوابط OWASP، الاختبار، Docker وKubernetes وCI/CD، مراقبة الأحداث، حادثة تسرب 500 بطاقة، إدارة الترقيعات، وخطة العرض الحي والتوصيات. شريحة المتطلبات والتسليمات تميز بين ملفات الإعداد والأدلة الناتجة من تشغيل حقيقي.
 
 ## القسم الرابع: التطوير والتنفيذ
 
@@ -97,7 +120,7 @@
 |---|---|
 | التقرير الفني والوثائق المرحلية | موجودة ومفهرسة في مجلدات حسب النوع |
 | الكود وREADME وملفات CI | موجودة في المستودع؛ راجع سجل Git وتأكد من إزالة الأسرار قبل الرفع |
-| العرض التقديمي | ملف HTML وPDF موجودان؛ ينبغي مراجعة العرض أمام الدكتور |
+| العرض التقديمي | ملف PowerPoint قابل للتحرير من 26 شريحة؛ ينبغي مراجعة العرض أمام الدكتور |
 | الفيديو التوضيحي | يوجد نص سيناريو؛ ملف فيديو مسجل غير موجود ضمن التسليم الحالي |
 | تقرير Microsoft Threat Modeling Tool الأصلي | يحتاج تصديرًا من الأداة وإرفاقه؛ PDF المشروع الحالي ليس تصديرًا أصليًا منها |
 | نتائج SonarQube وZAP وELK/CI | يلزم حفظ مخرجات التشغيل الفعلية ولقطات الإثبات من بيئة معتمدة |
@@ -107,14 +130,13 @@
 
 ## المراجع
 
-1. OWASP Foundation, *OWASP Top 10*, https://owasp.org/Top10/.
-2. OWASP Foundation, *OWASP API Security Top 10*, https://owasp.org/API-Security/.
-3. OWASP, *Application Security Verification Standard (ASVS)*, https://owasp.org/www-project-application-security-verification-standard/.
-4. OWASP ZAP, *Documentation*, https://www.zaproxy.org/docs/.
-5. OWASP, *Dependency-Check*, https://owasp.org/www-project-dependency-check/.
-6. Microsoft, *Threat Modeling Tool*, https://learn.microsoft.com/azure/security/develop/threat-modeling-tool.
-7. PCI Security Standards Council, *PCI DSS*, https://www.pcisecuritystandards.org/.
-8. European Union, *General Data Protection Regulation*, https://eur-lex.europa.eu/eli/reg/2016/679/oj.
-9. Django Software Foundation, *Security in Django*, https://docs.djangoproject.com/en/stable/topics/security/.
-10. Elastic, *Elastic Stack Documentation*, https://www.elastic.co/guide/index.html.
-
+- OWASP Foundation, OWASP Top 10, https://owasp.org/Top10/.
+- OWASP Foundation, OWASP API Security Top 10, https://owasp.org/API-Security/.
+- OWASP, Application Security Verification Standard (ASVS), https://owasp.org/www-project-application-security-verification-standard/.
+- OWASP ZAP, Documentation, https://www.zaproxy.org/docs/.
+- OWASP, Dependency-Check, https://owasp.org/www-project/dependency-check/.
+- Microsoft, Threat Modeling Tool, https://learn.microsoft.com/azure/security/develop/threat-modeling-tool.
+- PCI Security Standards Council, PCI DSS, https://www.pcisecuritystandards.org/.
+- European Union, General Data Protection Regulation, https://eur-lex.europa.eu/eli/reg/2016/679/oj.
+- Django Software Foundation, Security in Django, https://docs.djangoproject.com/en/stable/topics/security/.
+- Elastic, Elastic Stack Documentation, https://www.elastic.co/guide/index.html.

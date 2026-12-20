@@ -1,23 +1,101 @@
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>التقرير الفني الشامل لنظام إدارة الفنادق الآمن</title><style>
-@page{size:A4;margin:17mm 16mm 18mm}*{box-sizing:border-box}body{font-family:"Noto Naskh Arabic","DejaVu Sans",Arial,sans-serif;color:#172536;line-height:1.72;font-size:11pt;margin:0}h1{font-size:24pt;color:#07598c;border-bottom:4px solid #1384bd;padding:0 0 10px;margin:0 0 16px}h2{font-size:16pt;color:#07598c;border-right:4px solid #1384bd;padding-right:10px;margin:24px 0 9px;page-break-after:avoid}h3{font-size:13pt;color:#285777;margin:17px 0 7px;page-break-after:avoid}p,li{orphans:3;widows:3}ul,ol{padding-right:24px;padding-left:0}li{margin:3px 0}table{width:100%;border-collapse:collapse;margin:12px 0 18px;font-size:9pt;page-break-inside:auto}thead{display:table-header-group}tr{page-break-inside:avoid}th{background:#07598c;color:white;font-weight:bold}th,td{border:1px solid #b9c8d3;padding:6px 7px;text-align:right;vertical-align:top}tr:nth-child(even) td{background:#f3f7fa}a{color:#07598c;text-decoration:none;overflow-wrap:anywhere}code{font-family:"DejaVu Sans Mono",monospace;font-size:9pt;direction:ltr;unicode-bidi:embed;background:#eef3f6;padding:1px 4px;border-radius:3px}pre{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;background:#f2f5f7;padding:10px;border:1px solid #d8e1e7;border-radius:4px}.meta{color:#526372;font-size:10pt}.endnote{margin-top:25px;border-top:1px solid #ccd6dd;padding-top:8px;color:#526372;font-size:9pt}</style></head><body><h1>التقرير الفني الشامل لنظام إدارة الفنادق الآمن</h1>
-<p><strong>المقرر:</strong> هندسة البرمجيات الآمنة<br />
-<strong>الإصدار:</strong> 1.1<br />
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>التقرير الفني الشامل لنظام إدارة الفنادق الآمن</title><style>@page{size:A4;margin:17mm 16mm 18mm}*{box-sizing:border-box}body{font-family:"Noto Naskh Arabic","DejaVu Sans",Arial,sans-serif;color:#172536;line-height:1.65;font-size:10.2pt;margin:0;direction:rtl}h1{font-size:23pt;color:#07598c;border-bottom:4px solid #1384bd;padding:0 0 10px;margin:0 0 16px}h2{font-size:16pt;color:#07598c;border-right:4px solid #1384bd;padding-right:10px;margin:24px 0 9px;page-break-after:avoid}h3{font-size:13pt;color:#285777;margin:17px 0 7px;page-break-after:avoid}p,li{orphans:3;widows:3}ul,ol{padding-right:24px;padding-left:0}li{margin:3px 0}table{width:100%;border-collapse:collapse;margin:12px 0 18px;font-size:8.6pt;page-break-inside:auto}thead{display:table-header-group}tr{page-break-inside:avoid}th{background:#07598c;color:#fff;padding:7px;border:1px solid #c4d2dc}td{padding:7px;border:1px solid #c4d2dc;vertical-align:top}a{color:#087eaa;text-decoration:none}code{direction:ltr;unicode-bidi:embed;background:#edf2f5;padding:1px 4px}blockquote{border-right:3px solid #16a6ae;padding-right:12px;color:#3a596c}.references{direction:ltr;padding-left:25px;padding-right:0}.references li{direction:ltr;text-align:left;overflow-wrap:anywhere}</style></head><body><h1 id="_1">التقرير الفني الشامل لنظام إدارة الفنادق الآمن</h1>
+<p><strong>المقرر:</strong> هندسة البرمجيات الآمنة
+<strong>الإصدار:</strong> 2.0
 <strong>تاريخ المراجعة:</strong> 20 ديسمبر 2026</p>
-<h2>القسم الأول: الملخص التنفيذي</h2>
+<h2 id="_2">القسم الأول: الملخص التنفيذي</h2>
 <p>يعرض هذا التقرير تصميم وتنفيذ نظام إدارة فنادق آمن يغطي حسابات النزلاء والموظفين، والفنادق والغرف والحجوزات، والفواتير والمدفوعات، والخدمات، والتدقيق والمراقبة. بُني النظام على هيئة تطبيق أحادي معياري: Django وDjango REST Framework للخلفية، وReact للواجهة. يستخدم التشغيل المحلي MySQL وRedis على الجهاز، وتتوفر إعدادات PostgreSQL وRedis وDocker للنشر بالحاويات.</p>
 <p>تتضمن الضوابط المنفذة التحكم بالأدوار وعزل الفنادق وملكية السجلات، والتحقق من الأسعار في الخادم، والتحقق من حالات العمليات المالية، وحماية كلمات المرور، وJWT و2FA وقفل الحساب، وتشفير حقول حساسة، وسجلات تدقيق وتنبيهات أمنية، وصور حاويات تعمل دون root، وفحوص أمنية ضمن CI. لا يخزن مسار الدفع رقم البطاقة الكامل أو CVV؛ ويعتمد الدفع الإلكتروني الفعلي على تهيئة مزود مستضاف.</p>
 <p><strong>النتيجة:</strong> توجد وثائق المراحل الست، وخطة استجابة للحوادث، وخطة ترقيعات، وتقرير فني وعرض تقديمي. بعض الأدلة لا يمكن اعتبارها منجزة لمجرد وجود إعداد أو ملف: النشر السحابي الفعلي، والتصدير الأصلي من Microsoft Threat Modeling Tool، ونتائج SonarQube وZAP المعتمدة، وتنبيهات Kibana المجدولة، والفيديو النهائي تحتاج تنفيذًا وإثباتًا في البيئة المعتمدة.</p>
-<h2>القسم الثاني: المقدمة والخلفية النظرية</h2>
+<h2 id="_3">القسم الثاني: المقدمة والخلفية النظرية</h2>
 <p>تجمع أنظمة الفنادق بيانات شخصية ومالية، وسجلات حجوزات وفواتير، وبيانات موظفين وصلاحيات، وسجلات دخول وتشغيل. لذلك يطبق التصميم مثلث السرية والسلامة والتوافر (CIA)، ومبدأ أقل صلاحية، والدفاع متعدد الطبقات، والتحقق عند حدود الثقة، وسجلًا قابلًا للمراجعة.</p>
 <p>يستخدم المشروع OWASP Top 10 وSTRIDE لتحديد المخاطر، ويعتمد على ORM والتحقق من المدخلات، وتشفير الحقول الحساسة، والمصادقة متعددة العوامل للأدوار الإدارية، وسجلات التدقيق. ضوابط PCI DSS وGDPR موثقة، لكن اعتماد الامتثال النهائي يتطلب مراجعة تشغيلية وقانونية ومراجعة مزود الدفع.</p>
-<h2>القسم الثالث: التحليل والتصميم</h2>
-<h3>الأصول والتهديدات</h3>
+<h2 id="_4">القسم الثالث: التحليل والتصميم</h2>
+<h3 id="_5">الأصول والتهديدات</h3>
 <p>الأصول الحرجة هي بيانات النزلاء والحجوزات والفواتير، وسجلات الموظفين والأدوار، والمدفوعات، وسجلات التدقيق والتنبيهات، وأسرار التطبيق، والغرف والأقفال. تغطي وثائق المرحلة الأولى أصحاب المصلحة ومصادر التهديد ومتطلبات السرية والسلامة والتوافر. ويحلل STRIDE انتحال الهوية، والتلاعب، والإنكار، وإفشاء المعلومات، وحجب الخدمة، ورفع الصلاحيات.</p>
-<h3>البنية والحدود الأمنية</h3>
+<h3 id="_6">البنية والحدود الأمنية</h3>
 <p>تتوزع البنية على الواجهة، ومنطق الأعمال في Django، والوصول إلى البيانات عبر ORM وقاعدة البيانات. تُفصل الشبكات بالحاويات في Compose، وتمر الاتصالات الإنتاجية عبر Nginx/TLS. تتحقق المصادقة والصلاحيات في واجهات API والخدمات، وتتحقق قواعد المبالغ والحجوزات على الخادم.</p>
 <p>راجع <a href="../01_requirements/PHASE1_SECURITY_REQUIREMENTS.md">متطلبات المرحلة الأولى</a>، و<a href="../02_architecture_threat_model/PHASE2_SECURE_DESIGN_THREAT_MODEL.md">تصميم المرحلة الثانية</a>، و<a href="../02_architecture_threat_model/PHASE2_STRIDE_THREAT_REGISTER.csv">سجل STRIDE</a>، و<a href="../02_architecture_threat_model/SECURITY_ARCHITECTURE.md">معمارية الأمن</a>.</p>
-<h2>القسم الرابع: التطوير والتنفيذ</h2>
-<h3>التقنيات وممارسات الحماية</h3>
+<h3 id="_7">مصفوفة مطابقة متطلبات الدكتور</h3>
+<table>
+<thead>
+<tr>
+<th>محور التكليف</th>
+<th>ما يغطيه المشروع أو التسليم</th>
+<th>الحالة والدليل المطلوب</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>المتطلبات الأمنية والأصول وCIA</td>
+<td>أصول النزلاء والموظفين والحجوزات والفواتير والمدفوعات والسجلات؛ السرية والسلامة والتوافر؛ المتطلبات الوظيفية وغير الوظيفية</td>
+<td>موثق في المرحلة الأولى؛ مراجعة الامتثال القانوني وPCI DSS تبقى مطلوبة</td>
+</tr>
+<tr>
+<td>أصحاب المصلحة ومصادر التهديد</td>
+<td>النزلاء والموظفون والإدارة والمزودون؛ هجمات خارجية وداخلية وأخطاء بشرية وسلسلة توريد</td>
+<td>موثق في المرحلة الأولى</td>
+</tr>
+<tr>
+<td>البنية الآمنة وDFD والشبكة</td>
+<td>طبقات العرض والمنطق والوصول للبيانات، حدود الثقة، تدفقات API وDB وRedis والتكاملات، وعزل Compose</td>
+<td>البنية موثقة؛ مخطط الشبكة الإنتاجية وDMZ/Firewall لا يمثلان نشرًا فعليًا</td>
+</tr>
+<tr>
+<td>STRIDE وMicrosoft Threat Modeling Tool</td>
+<td>تحليل الفئات الست وسجل تهديدات وتخفيفات</td>
+<td>سجل STRIDE موجود؛ ملف تصدير أصلي PDF من أداة Microsoft غير موجود</td>
+</tr>
+<tr>
+<td>أنماط التصميم الآمن</td>
+<td>Proxy وFactory وAdapter حيث توجد تطبيقات مناسبة</td>
+<td>موثق حسب التنفيذ الفعلي؛ لا يوصف Singleton كتنفيذ ملموس إلا إذا ثبت وجوده في الكود</td>
+</tr>
+<tr>
+<td>التطوير الآمن وOWASP Top 10</td>
+<td>Django/DRF وReact، تحقق مدخلات، ORM، RBAC، تشفير حقول، جلسات ومراقبة</td>
+<td>توجد ضوابط متفاوتة؛ جدول OWASP يحدد ما هو مطبق وما يحتاج فحصًا تشغيليًا</td>
+</tr>
+<tr>
+<td>المدفوعات وعمليات الفندق</td>
+<td>احتساب الخادم، Webhook، عدم تخزين PAN/CVV، تسوية المستحقات، صلاحيات الأقفال</td>
+<td>أجزاء من المنطق موجودة؛ لا يوجد إثبات اعتماد PCI أو مزود دفع إنتاجي</td>
+</tr>
+<tr>
+<td>الأسرار وأمن API</td>
+<td>ملفات بيئية محلية، سياسات JWT وthrottling وCORS/CSRF</td>
+<td>مدير أسرار مركزي وترحيل الأسرار إلى خدمة سحابية غير مثبتين؛ HTTPS يخص إعداد الإنتاج</td>
+</tr>
+<tr>
+<td>الاختبار والتحقق</td>
+<td>اختبارات المشروع وCI وفحوص تبعيات/شفرة/صور</td>
+<td>سجل 267 اختبارًا تاريخي غير معتمد بسبب اختلاف إصدار Django؛ يلزم حفظ نتائج حديثة ونتائج Sonar/ZAP فعلية</td>
+</tr>
+<tr>
+<td>النشر وDevSecOps والسحابة</td>
+<td>Docker/Compose وKubernetes وملفات CI</td>
+<td>الإعدادات موجودة؛ النشر السحابي الفعلي ولقطات نجاح المراحل غير موجودين</td>
+</tr>
+<tr>
+<td>المراقبة والاستجابة والترقيعات</td>
+<td>سجلات وتدقيق وتنبيهات داخلية ووثائق ELK وخطة حادثة تسرب 500 بطاقة وخطة ترقيعات</td>
+<td>سجلات Kibana الحالية Saved Searches وليست قواعد مجدولة؛ التنبيه الخارجي يحتاج تهيئة وإثبات</td>
+</tr>
+<tr>
+<td>التقرير والكود وREADME</td>
+<td>تقرير شامل وفهرس ومستودع وREADME وملفات CI</td>
+<td>مهيأ؛ يجب مراجعة الأسرار وسجل Git قبل الرفع النهائي</td>
+</tr>
+<tr>
+<td>العرض والفيديو</td>
+<td>PowerPoint نهائي 26 شريحة ونص عرض حي</td>
+<td>ملف الفيديو المسجل غير موجود؛ يلزم تسجيل العرض الحي لإكمال هذا التسليم</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_8">مخرجات العرض التقديمي</h3>
+<p>العرض المرفق مكوّن من 26 شريحة: تعريف المشروع والأصول، CIA وأصحاب المصلحة، معمارية الطبقات وتدفقات البيانات وحدود الثقة، سجل STRIDE، أنماط التصميم، المصادقة والتفويض والمدفوعات، ضوابط OWASP، الاختبار، Docker وKubernetes وCI/CD، مراقبة الأحداث، حادثة تسرب 500 بطاقة، إدارة الترقيعات، وخطة العرض الحي والتوصيات. شريحة المتطلبات والتسليمات تميز بين ملفات الإعداد والأدلة الناتجة من تشغيل حقيقي.</p>
+<h2 id="_9">القسم الرابع: التطوير والتنفيذ</h2>
+<h3 id="_10">التقنيات وممارسات الحماية</h3>
 <ul>
 <li>الخلفية: Python وDjango REST Framework؛ الواجهة: React وVite.</li>
 <li>قاعدة البيانات: MySQL للتطوير المحلي الحالي، مع دعم PostgreSQL في إعدادات الحاويات. Redis مستخدم للتخزين المؤقت ومهام الخلفية عند تشغيله.</li>
@@ -27,7 +105,7 @@
 <li>التدقيق: <code>AuditLog</code> و<code>LoginAuditLog</code> و<code>SecurityAlert</code> تسجل العمليات الحساسة؛ تصدر أحداث الأمن بصيغة JSON إلى سجل <code>security</code>.</li>
 <li>النشر: صور متعددة المراحل، مستخدم غير root، وفصل خدمات Docker. Kubernetes قوالب اختيارية وليست إثبات نشر.</li>
 </ul>
-<h3>تغطية OWASP Top 10</h3>
+<h3 id="owasp-top-10">تغطية OWASP Top 10</h3>
 <table>
 <thead>
 <tr>
@@ -79,16 +157,16 @@
 </tbody>
 </table>
 <p>التفاصيل في <a href="../03_implementation/PHASE3_SECURE_IMPLEMENTATION.md">تنفيذ المرحلة الثالثة</a>، و<a href="../01_requirements/OWASP_COMPLIANCE.md">مطابقة OWASP</a>، و<a href="../01_requirements/PCI_DSS_COMPLIANCE.md">PCI DSS</a>.</p>
-<h2>القسم الخامس: الاختبار والتحقق</h2>
+<h2 id="_11">القسم الخامس: الاختبار والتحقق</h2>
 <p>تتضمن المستودعات اختبارات خلفية وفحوص CI وتقارير توثيقية. أبلغ سجل سابق عن 267 اختبارًا ناجحًا، لكن التشغيل المذكور استخدم Django 6.1 بينما متطلبات المشروع تحدد Django أقل من 6؛ لذلك لا أقدمه كنتيجة حديثة أو نهائية لهذا الإصدار. لم أعد تشغيل مجموعة الاختبارات الخلفية أثناء ترتيب الوثائق.</p>
 <p>جرى خلال هذه المراجعة التحقق من بناء الواجهة بنجاح، وفحص صياغة ملفات Python المعدلة وفروق Git. ظهر تحذير من كبر إحدى حزم الواجهة بعد التصغير، ولم يمنع البناء. يجب إعادة تشغيل اختبارات الخلفية وفحوص Bandit وpip-audit وZAP/Sonar على بيئة المشروع المعتمدة، وحفظ التقارير الناتجة قبل اعتمادها كتسليم نهائي.</p>
 <p>راجع <a href="../04_testing_verification/PHASE4_SECURITY_VERIFICATION_TESTING.md">التحقق الأمني للمرحلة الرابعة</a> و<a href="../04_testing_verification/SECURITY_TESTING.md">دليل الاختبارات</a>. وجود Workflow لا يثبت أن الفحص نجح؛ الدليل هو سجل تشغيل وتقرير فعليان.</p>
-<h2>القسم السادس: النشر والمراقبة</h2>
+<h2 id="_12">القسم السادس: النشر والمراقبة</h2>
 <p>توجد ملفات Docker Compose وDockerfiles وتهيئة Nginx وKubernetes وCI. هذه قوالب إعداد وليست دليلًا على نشر حقيقي في AWS أو Azure أو GCP. التشغيل المحلي الحالي يستخدم MySQL وRedis على المضيف، أما أدلة الإنتاج فتتطلب بناءً وتشغيلًا في بيئة نشر منفصلة.</p>
 <p>يوفر مركز الأمن في التطبيق ملخص صحة الخدمات، ومقاييس أمنية، وسجل التنبيهات والأحداث. تسجل أحداث الدخول الناجحة والفاشلة والقفل بصيغة JSON، وتصلح ملفات ELK لجمع stdout للحاويات. ملفات Kibana الحالية Saved Searches؛ ليست قواعد تنبيه مجدولة. التنبيه الفوري داخل التطبيق متاح للأحداث المحددة مثل قفل الحساب وبعض إخفاقات Webhook، بينما يتطلب التنبيه الخارجي المجدول Connector وقواعد Kibana في بيئة ELK. Filebeat الحالي يجمع سجلات الحاويات، ولا يجمع عمليات Django/Vite المشغلة مباشرة من Linux.</p>
 <p>راجع <a href="../05_deployment_cloud/PHASE5_SECURE_DEPLOYMENT.md">النشر الآمن للمرحلة الخامسة</a>، و<a href="../05_deployment_cloud/PHASE5_CLOUD_DEPLOYMENT.md">خطة السحابة</a>، و<a href="../06_monitoring_incidents_maintenance/PHASE6_MONITORING_INCIDENTS.md">مراقبة المرحلة السادسة</a>.</p>
-<h2>القسم السابع: الاستجابة للحوادث والصيانة</h2>
-<h3>دورة الاستجابة</h3>
+<h2 id="_13">القسم السابع: الاستجابة للحوادث والصيانة</h2>
+<h3 id="_14">دورة الاستجابة</h3>
 <ol>
 <li><strong>التحديد:</strong> حفظ الأدلة والخط الزمني وتعيين الشدة والمسؤولين.</li>
 <li><strong>الاحتواء:</strong> عزل الحساب أو الخدمة، إبطال الجلسات، وحماية الأنظمة الأخرى من الانتشار.</li>
@@ -98,7 +176,7 @@
 </ol>
 <p>في سيناريو تسرب 500 بطاقة، تصنف الحادثة حرجة، تحفظ الأدلة دون نسخ أرقام البطاقات إلى البلاغات، ويحدد نطاق التسرب، وتعزل نقطة التسريب، وتدوّر الأسرار المتأثرة، ويفحص التخزين والسجلات والنسخ الاحتياطية. بعد إزالة السبب والتحقق من سلامة البيئة، ينفذ الإشعار للجهات المعنية حسب انطباق PCI DSS وGDPR والاتفاقيات، ثم يوثق تحليل ما بعد الحادث. التصميم المقصود لا يخزن PAN أو CVV.</p>
 <p>خطة الترقيعات تحدد معالجة الثغرات الحرجة خلال 24 ساعة، والعالية خلال 7 أيام، والمتوسطة خلال 30 يومًا، والمنخفضة خلال 90 يومًا، مع اختبار مرحلي وخطة تراجع. التفاصيل في <a href="../06_monitoring_incidents_maintenance/INCIDENT_RESPONSE.md">خطة الاستجابة</a> و<a href="../06_monitoring_incidents_maintenance/PATCH_MANAGEMENT_PLAN.md">خطة الترقيعات</a>.</p>
-<h2>القسم الثامن: الخلاصة والتوصيات والتسليم</h2>
+<h2 id="_15">القسم الثامن: الخلاصة والتوصيات والتسليم</h2>
 <p>يغطي المشروع جوانب التصميم والتنفيذ الأمني والتدقيق والنشر المعبأ، وتوجد وثائق داعمة لكل مرحلة. قبل التسليم النهائي يوصى بإتمام العناصر التالية وإرفاق أدلتها:</p>
 <table>
 <thead>
@@ -118,7 +196,7 @@
 </tr>
 <tr>
 <td>العرض التقديمي</td>
-<td>ملف HTML وPDF موجودان؛ ينبغي مراجعة العرض أمام الدكتور</td>
+<td>ملف PowerPoint قابل للتحرير من 26 شريحة؛ ينبغي مراجعة العرض أمام الدكتور</td>
 </tr>
 <tr>
 <td>الفيديو التوضيحي</td>
@@ -139,16 +217,4 @@
 </tbody>
 </table>
 <p>التوصيات المستقبلية: تشغيل فحوص أمنية متكررة، إعداد تنبيهات SIEM مع قنوات إخطار، اختبار الاستعادة من نسخ احتياطية مشفرة، تعزيز عدم قابلية العبث بسجلات التدقيق، وتوثيق نشر تجريبي آمن.</p>
-<h2>المراجع</h2>
-<ol>
-<li>OWASP Foundation, <em>OWASP Top 10</em>, https://owasp.org/Top10/.</li>
-<li>OWASP Foundation, <em>OWASP API Security Top 10</em>, https://owasp.org/API-Security/.</li>
-<li>OWASP, <em>Application Security Verification Standard (ASVS)</em>, https://owasp.org/www-project-application-security-verification-standard/.</li>
-<li>OWASP ZAP, <em>Documentation</em>, https://www.zaproxy.org/docs/.</li>
-<li>OWASP, <em>Dependency-Check</em>, https://owasp.org/www-project-dependency-check/.</li>
-<li>Microsoft, <em>Threat Modeling Tool</em>, https://learn.microsoft.com/azure/security/develop/threat-modeling-tool.</li>
-<li>PCI Security Standards Council, <em>PCI DSS</em>, https://www.pcisecuritystandards.org/.</li>
-<li>European Union, <em>General Data Protection Regulation</em>, https://eur-lex.europa.eu/eli/reg/2016/679/oj.</li>
-<li>Django Software Foundation, <em>Security in Django</em>, https://docs.djangoproject.com/en/stable/topics/security/.</li>
-<li>Elastic, <em>Elastic Stack Documentation</em>, https://www.elastic.co/guide/index.html.</li>
-</ol><p class="endnote">نظام إدارة الفنادق الآمن — التقرير الفني الشامل</p></body></html>
+<h2>المراجع</h2><ul class="references"><li dir="ltr" style="direction:ltr;text-align:left">OWASP Foundation, OWASP Top 10, https://owasp.org/Top10/.</li><li dir="ltr" style="direction:ltr;text-align:left">OWASP Foundation, OWASP API Security Top 10, https://owasp.org/API-Security/.</li><li dir="ltr" style="direction:ltr;text-align:left">OWASP, Application Security Verification Standard (ASVS), https://owasp.org/www-project-application-security-verification-standard/.</li><li dir="ltr" style="direction:ltr;text-align:left">OWASP ZAP, Documentation, https://www.zaproxy.org/docs/.</li><li dir="ltr" style="direction:ltr;text-align:left">OWASP, Dependency-Check, https://owasp.org/www-project/dependency-check/.</li><li dir="ltr" style="direction:ltr;text-align:left">Microsoft, Threat Modeling Tool, https://learn.microsoft.com/azure/security/develop/threat-modeling-tool.</li><li dir="ltr" style="direction:ltr;text-align:left">PCI Security Standards Council, PCI DSS, https://www.pcisecuritystandards.org/.</li><li dir="ltr" style="direction:ltr;text-align:left">European Union, General Data Protection Regulation, https://eur-lex.europa.eu/eli/reg/2016/679/oj.</li><li dir="ltr" style="direction:ltr;text-align:left">Django Software Foundation, Security in Django, https://docs.djangoproject.com/en/stable/topics/security/.</li><li dir="ltr" style="direction:ltr;text-align:left">Elastic, Elastic Stack Documentation, https://www.elastic.co/guide/index.html.</li></ul></body></html>

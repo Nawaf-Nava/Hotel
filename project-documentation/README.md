@@ -11,7 +11,7 @@
 5. [الاختبار والتحقق](04_testing_verification/PHASE4_SECURITY_VERIFICATION_TESTING.md).
 6. [النشر والسحابة](05_deployment_cloud/PHASE5_SECURE_DEPLOYMENT.md).
 7. [المراقبة والاستجابة والترقيعات](06_monitoring_incidents_maintenance/PHASE6_MONITORING_INCIDENTS.md).
-8. [العرض التقديمي](07_final_submission/FINAL_PRESENTATION.pdf) و[نص الفيديو](07_final_submission/VIDEO_DEMO_SCRIPT.md).
+8. [العرض التقديمي PowerPoint القابل للتحرير](07_final_submission/FINAL_PROJECT_PRESENTATION.pptx)، و[نسخة PDF للعرض](07_final_submission/FINAL_PRESENTATION.pdf)، و[نص الفيديو](07_final_submission/VIDEO_DEMO_SCRIPT.md).
 
 ## محتويات المجلدات
 
