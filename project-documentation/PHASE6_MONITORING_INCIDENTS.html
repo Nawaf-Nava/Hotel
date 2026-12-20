@@ -1,0 +1,35 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>المرحلة السادسة - المراقبة والاستجابة للحوادث</title><style>@page{size:A4;margin:12mm}body{font-family:Arial;color:#1c2733;line-height:1.5}h1{color:#07598c;border-bottom:4px solid #0b77b9;padding-bottom:8px}h2{color:#0b77b9;border-right:5px solid #0b77b9;padding-right:8px;margin-top:18px}table{width:100%;border-collapse:collapse;font-size:8.5pt;margin:8px 0}th{background:#0b77b9;color:#fff;padding:5px;border:1px solid #cbd4dc}td{border:1px solid #cbd4dc;padding:5px;vertical-align:top}tr:nth-child(even) td{background:#f6f8fa}.critical{color:#b42318;font-weight:bold}.high{color:#9a5d10;font-weight:bold}.ok{color:#16734a;font-weight:bold}.code{direction:ltr;text-align:left;font-family:monospace;background:#f2f4f6}.page{page-break-before:always}</style></head><body>
+<h1>المرحلة السادسة: المراقبة والاستجابة للحوادث والترقيعات</h1><p><b>Monitoring, Incident Response &amp; Patch Management — Phase 6</b><br>التحديث: 2026-12-20</p>
+<h2>1. المراقبة والتسجيل</h2><table><tr><th>المصدر</th><th>البيانات المراقبة</th><th>الاستخدام</th></tr>
+<tr><td>LoginAuditLog</td><td>نجاح/فشل، قفل، 2FA، refresh، logout</td><td>credential stuffing/account takeover</td></tr>
+<tr><td>AuditLog</td><td>عمليات مالية وإدارية وأقفال وصلاحيات</td><td>تتبع، non-repudiation وtenant misuse</td></tr>
+<tr><td>SecurityAlert</td><td>lockout، Webhook، lock tamper، credential failure</td><td>تنبيه لحظي وفريق الاستجابة</td></tr>
+<tr><td>Docker/Nginx</td><td>health، 5xx، latency، ingress، limits</td><td>توافر وDoS والـWAF</td></tr>
+<tr><td>ELK/SIEM</td><td>stdout security JSON، audit fields، Docker metadata</td><td>correlation وsearch واحتفاظ وتحقيق</td></tr></table>
+<h3>Security Center Dashboard</h3><p><span class="code">frontend/src/pages/security/SecurityCenter.jsx</span> يعرض تنبيهات شديدة، الفلاتر، unacknowledged count، مراقبة DB/Cache، failed logins خلال 24 ساعة، recent alerts/events وحالة الحاويات بحسب API.</p>
+<h3>ELK التكامل الاختياري</h3><table><tr><th>المكوّن</th><th>الملف</th><th>الغرض</th></tr><tr><td>Elasticsearch</td><td>docker-compose.monitoring.yml</td><td>فهرس hms-security-day واستعلامات وتنبيهات</td></tr><tr><td>Logstash</td><td>monitoring/logstash/pipeline/logstash.conf</td><td>استقبال Filebeat وتحويل JSON وتخزين يومي</td></tr><tr><td>Filebeat</td><td>monitoring/filebeat.yml</td><td>قراءة Docker JSON logs وDocker metadata</td></tr><tr><td>Kibana</td><td>monitoring/kibana/README.md</td><td>لوحة security و8 panels وalert rules</td></tr></table>
+
+<h3>تنبيهات المراقبة المقترحة</h3><table><tr><th>القاعدة</th><th>الشرط</th><th>الأولوية</th></tr><tr><td>Login spike</td><td>≥10 login_failed/account_locked خلال 5 دقائق لمستخدم أو IP</td><td class="high">High</td></tr><tr><td>Unauthorized access</td><td>≥5 forbidden object requests خلال 10 دقائق</td><td class="high">High</td></tr><tr><td>Critical event</td><td>أي critical security/payment/data alert</td><td class="critical">Critical</td></tr><tr><td>Privilege change</td><td>role/admin/manager/status change خارج نافذة الصيانة</td><td class="critical">Critical</td></tr><tr><td>Financial tampering</td><td>refund/cancellation/reversal غير متوقع داخل نافذة قصيرة</td><td class="critical">Critical</td></tr><tr><td>Health/latency</td><td>container unhealthy؛ 5xx&gt;2%؛ p95&gt;2s لمدة 5 دقائق</td><td class="high">High</td></tr></table>
+
+<div class="page"></div><h2>2. خطة الاستجابة للحوادث — خمس مراحل</h2><table><tr><th>المرحلة</th><th>الإجراء الأساسي</th><th>مخرج الإغلاق</th></tr>
+<tr><td>1. Identification</td><td>تسجيل incident ID، timeline UTC، severity، evidence، owners</td><td>root scope/impact وSEV level</td></tr>
+<tr><td>2. Containment</td><td>عزل حساب/host/container، revoke JWT، rotate exposed secrets، block IP</td><td>انتشار الهجوم توقف مع حفظ الأدلة</td></tr>
+<tr><td>3. Eradication</td><td>patch، حذف artifacts/accounts، fix misconfiguration، regression test</td><td>السبب الأصل مغلق وكلمات/مفاتيح دورية</td></tr>
+<tr><td>4. Recovery</td><td>clean images، staging/production، backup restore وhealth/smoke test</td><td>خدمات آمنة ومراقبة heightened</td></tr>
+<tr><td>5. Lessons Learned</td><td>postmortem، root cause، MTTD/MTTR، owners/dates، policies update</td><td>action tracker ومراجعة ثغرات ودروس</td></tr></table>
+
+<h2>3. سيناريو تسريب 500 بطاقة ائتمان</h2><table><tr><th>المرحلة</th><th>الإجراء التفصيلي</th></tr>
+<tr><td class="critical">التصنيف</td><td>SEV-1 Critical. التحقق من وجود PAN/CVV الحقيقي في DB/log/backup/export/provider response؛ لا افتراض أن النظام يخزن بطاقات رغم لا storage</td></tr>
+<tr><td>Identification</td><td>حفظ audit/login/security/container/provider logs؛ تحديد 500 affected records؛ من اكتشف/وصل وطرق exposure؛ تقييد التقرير على last4 دون PAN</td></tr>
+<tr><td>Containment</td><td>عزل feature/export/admin، revoke JWT/refresh، قفل accountات، reset passwords/MFA، rotate DB/JWT/Fernet/Stripe/SMTP/CI، تجميد payment if required</td></tr>
+<tr><td>Eradication</td><td>بحث PAN/CVV في DB/Redis/log/media/backup، حذف بيانات مكشوفة، patch debug/export/logging، re-encrypt/rotate keys، إضافة test يمنع storing/logging cards</td></tr>
+<tr><td>Recovery</td><td>clean image commit، isolated restore if needed، role/revocation verification، TLS/payment/provider checks، heightened SIEM 30 days</td></tr>
+<tr><td>Notifications</td><td>DPO/PCI/acquirer/issuer/provider وإخطار data subject حسب GDPR/PCI؛ 72 ساعة GDPR authority عند الانطباق؛ عدم إدراج PAN في tickets/chat</td></tr>
+<tr><td>Lessons</td><td>blameless RCA، DLP/SIEM/log filtering، backup scan، DAST regression، card handling policy، patch SLAs</td></tr></table>
+
+<h2>4. إدارة الترقيعات</h2><table><tr><th>الأولوية</th><th>SLA</th><th>الاختبار والنشر</th></tr>
+<tr><td>Critical / Exploitable</td><td>Containment/patch within 24h</td><td>CI، staging، full critical security tests، approval وrollout سريع</td></tr><tr><td>High</td><td>≤7 days</td><td>unit/integration/security regression، image scan</td></tr><tr><td>Medium</td><td>≤30 days</td><td>scheduled release/window وrollback plan</td></tr><tr><td>Low</td><td>≤90 days</td><td>maintenance sprint وdocumentation cleanup</td></tr></table>
+<p><b>القواعد:</b> patch في staging أولاً، migration/backup مسبق، immutable image digest، rollback to previous image، لا rollback database دون خطة data integrity. Suppressions تتطلب CVE وowner وexpiry.</p>
+
+<h2>5. التسليمات النهائية للمرحلة السادسة</h2><ul><li>Security Center Dashboard وMonitoring API موجودان.</li><li>ELK stack اختياري وتكوين dashboard/alert rules متاح.</li><li>Incident response plan مفصل وخطة تسريب 500 بطاقة.</li><li>Patch management SLA واختبارات وrollback وسجل approvals.</li><li><span class="code">PATCH_MANAGEMENT_PLAN.md</span> و<span class="code">PHASE6_MONITORING_INCIDENTS.md</span>.</li></ul>
+</body></html>

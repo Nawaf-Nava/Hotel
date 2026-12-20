@@ -17,7 +17,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from django.conf import settings
+from django.conf import settings # pyright: ignore[reportMissingModuleSource]
 
 from payments.gateways import (
     CheckoutSession,

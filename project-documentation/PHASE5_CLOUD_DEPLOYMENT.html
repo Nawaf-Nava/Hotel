@@ -1,0 +1,42 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>المرحلة الخامسة - النشر الآمن والحوسبة السحابية</title><style>@page{size:A4;margin:12mm}body{font-family:Arial;color:#1c2733;line-height:1.5}h1{color:#07598c;border-bottom:4px solid #0b77b9;padding-bottom:8px}h2{color:#0b77b9;border-right:5px solid #0b77b9;padding-right:8px;margin-top:18px}table{width:100%;border-collapse:collapse;font-size:8.5pt;margin:8px 0}th{background:#0b77b9;color:#fff;padding:5px;border:1px solid #cbd4dc}td{border:1px solid #cbd4dc;padding:5px;vertical-align:top}tr:nth-child(even) td{background:#f6f8fa}.ok{color:#16734a;font-weight:bold}.partial{color:#9a5d10;font-weight:bold}.page{page-break-before:always}.code{direction:ltr;text-align:left;font-family:monospace;background:#f2f4f6}.arch{display:flex;flex-direction:column;align-items:center;gap:7px}.row{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}.box{border:1.5px solid #1d77bd;border-radius:8px;padding:7px 10px;background:#eff7ff;text-align:center}.box.green{border-color:#27835b;background:#effaf4}.box.orange{border-color:#bd7724;background:#fff8e9}.arrow{color:#667;font-weight:bold}</style></head><body>
+<h1>المرحلة الخامسة: النشر الآمن والحوسبة السحابية</h1><p><b>Secure Cloud Deployment — Phase 5</b><br>التحديث: 2026-12-20</p>
+<h2>1. بيئة Docker الإنتاجية</h2><table><tr><th>المكوّن</th><th>التنفيذ</th><th>الدليل</th></tr>
+<tr><td>Backend image</td><td>Python official slim، multi-stage، runtime غير جذر `app`، Gunicorn، read-only filesystem</td><td class="code">Dockerfile.backend</td></tr>
+<tr><td>Frontend image</td><td>Node builder وNginx unprivileged runtime، المستخدم nginx، static build فقط</td><td class="code">frontend/Dockerfile.frontend</td></tr>
+<tr><td>Compose</td><td>حاويات منفصلة، healthchecks، restart، internal/edge networks، TLS edge</td><td class="code">docker-compose*.yml</td></tr>
+<tr><td>Hardening</td><td>no-new-privileges، cap_drop ALL، read-only، tmpfs، dropped direct ports</td><td class="code">docker-compose*.yml</td></tr></table>
+<h3>عزل الشبكات</h3><table><tr><th>الشبكة</th><th>الخدمات</th><th>الإجراء</th></tr><tr><td>internal: true</td><td>PostgreSQL، Redis، Celery، Backend</td><td>منع وصول الإنترنت الخارجي للبيانات والكاش والعمال</td></tr><tr><td>edge</td><td>Nginx، Frontend، Backend</td><td>حافة الوصل وproxy؛ Production يحتفظ بـ443/80 فقط</td></tr><tr><td>host firewall</td><td>Cloud LB/WAF</td><td>public ingress إلى LB فقط؛ حجب منافذ الخدمات مباشرة</td></tr></table>
+
+<div class="page"></div><h2>2. Kubernetes اختياري</h2><table><tr><th>الملف</th><th>الغرض</th><th>الحالة</th></tr>
+<tr><td>k8s/namespace.yaml</td><td>Namespace hms وPod Security restricted</td><td class="ok">تمت الإضافة</td></tr><tr><td>k8s/secret.example.yaml</td><td>قالب Secret بلا قيم حقيقية</td><td class="ok">تمت الإضافة</td></tr><tr><td>k8s/configmap.yaml</td><td>إعدادات إنتاج غير سرية</td><td class="ok">تمت الإضافة</td></tr><tr><td>backend/frontend deployments</td><td>replicas، non-root، seccomp، limits، probes وread-only FS</td><td class="ok">تمت الإضافة</td></tr><tr><td>network-policies.yaml</td><td>deny-default وIngress/Egress محدد</td><td class="ok">تمت الإضافة</td></tr><tr><td>ingress.example.yaml</td><td>TLS، body limit، request limiting</td><td class="ok">تمت الإضافة</td></tr></table>
+<p><b>قبل النشر:</b> استبدال registry placeholders، تطبيق Secrets عبر Secret Manager، تثبيت Ingress/CNI، استخدام Managed PostgreSQL/Redis، وتشغيل server-side dry-run.</p>
+
+<h2>3. DevSecOps Pipeline</h2><table><tr><th>المرحلة</th><th>GitHub Actions</th><th>GitLab البديل</th></tr>
+<tr><td>Validation</td><td>PR checks، Django check/migrations</td><td>validate stage</td></tr>
+<tr><td>SAST</td><td>Bandit، Flake8، Sonar optional</td><td>sast-bandit stage</td></tr>
+<tr><td>Dependency</td><td>pip-audit، npm audit، Dependency-Check</td><td>dependency-audit stage</td></tr>
+<tr><td>Test</td><td>pytest، migration، PostgreSQL/Redis CI</td><td>unit-tests stage</td></tr>
+<tr><td>Build</td><td>Docker build + Compose validation</td><td>build-images stage وimage digest/SHA</td></tr>
+<tr><td>DAST</td><td>ZAP baseline workflow</td><td>zap-baseline stage</td></tr>
+<tr><td>Deploy</td><td>Docker workflow؛ deployment approval في Git environment</td><td>manual production deploy stage</td></tr></table>
+
+<h2>4. البنية السحابية الموصى بها</h2><div class="arch"><div class="box orange">Internet Users</div><div class="arrow">▼ DDoS + WAF + TLS ▼</div><div class="box orange">Cloud Load Balancer / Ingress</div><div class="arrow">▼ private ingress ▼</div><div class="row"><div class="box">Frontend nginx</div><div class="box">Backend Gunicorn</div></div><div class="arrow">▼ private services ▼</div><div class="row"><div class="box green">Managed PostgreSQL</div><div class="box green">Managed Redis</div></div><div class="arrow">▼ secrets / logs / metrics / external services ▼</div><div class="row"><div class="box orange">Secret Manager / KMS</div><div class="box orange">Cloud Logging / Monitoring</div><div class="box">Stripe / SMTP / Locks</div></div></div>
+
+<h3>اختيار Cloud Provider</h3><table><tr><th>الخدمة</th><th>AWS مرجع</th><th>Azure مرجع</th><th>GCP مرجع</th></tr>
+<tr><td>Firewall/DDoS</td><td>CloudFront, WAF, Shield</td><td>Front Door, WAF, DDoS</td><td>Cloud Armor, HTTPS LB</td></tr>
+<tr><td>Compute</td><td>ECS Fargate/EKS</td><td>AKS/Container Apps</td><td>GKE/Cloud Run</td></tr>
+<tr><td>DB/Cache</td><td>RDS PostgreSQL/ElastiCache</td><td>PostgreSQL Flexible Server/Cache</td><td>Cloud SQL/Memorystore</td></tr>
+<tr><td>Secrets/IAM</td><td>Secrets Manager/KMS/IAM OIDC</td><td>Key Vault/Managed Identity</td><td>Secret Manager/KMS/Workload Identity</td></tr>
+<tr><td>Monitoring</td><td>CloudWatch/Alarms</td><td>Azure Monitor/Log Analytics</td><td>Cloud Logging/Monitoring</td></tr></table>
+
+<div class="page"></div><h2>5. سياسات الأمان السحابية</h2><table><tr><th>السياسة</th><th>التطبيق المطلوب</th></tr>
+<tr><td>IAM Least Privilege</td><td>فصل CI/runtime/database/operator/monitor؛ OIDC؛ لا access keys ثابتة؛ MFA وbreak-glass مؤقت ومدقق.</td></tr>
+<tr><td>DDoS/Firewall</td><td>HTTPS فقط؛ WAF/Cloud Armor؛ security groups؛ private subnets؛ ingress 443؛ hạظ limit.</td></tr>
+<tr><td>Data at Rest</td><td>KMS-managed encryption للDB/backups/disks/secrets؛ rotation ومفاتيح منفصلة حسب البيئة.</td></tr>
+<tr><td>Data in Transit</td><td>HTTPS/TLS1.2/1.3، DB TLS، Redis TLS، خدمة داخلية محمية، VPN/private endpoint.</td></tr>
+<tr><td>Monitoring</td><td>Audit/security JSON، Log retention، alerts، health/latency/error metrics وincident dashboard.</td></tr><tr><td>Supply chain</td><td>immutable digests، image scan، provenance، SAST/DAST، approval قبل production.</td></tr></table>
+
+<h2>6. قائمة الجاهزية للنشر</h2><ul><li>DNS وشهادة TLS وTLS1.2/1.3 وHSTS.</li><li>Private subnets وManaged PostgreSQL/Redis بلا public IP.</li><li>Cloud WAF/DDoS/rate limits وسرعات حجم الطلب.</li><li>KMS encryption وDB/backup encryption وsecret rotation.</li><li>OIDC IAM roles بأقل صلاحية وعدم استخدام access keys.</li><li>Log shipping وretention وSecurity Alerts وCloud Monitoring.</li><li>DB backup/restore drill وRPO/RTO مثبتان.</li><li>Image signatures/SBOM وSAST/DAST gate قبل النشر.</li><li>Smoke tests وhealth check وrollback plan بعد deployment.</li></ul>
+
+<h2>7. حالة التسليم</h2><table><tr><th>العنصر</th><th>الحالة</th></tr><tr><td>Docker secure files</td><td class="ok">متوفر وموجود في المشروع</td></tr><tr><td>Docker Compose isolation</td><td class="ok">متوفر وموجود في المشروع</td></tr><tr><td>GitHub DevSecOps</td><td class="ok">موجود مع SAST/DAST/dependency/docker workflows</td></tr><tr><td>GitLab pipeline بديل</td><td class="ok">تمت الإضافة في .gitlab-ci.yml</td></tr><tr><td>Kubernetes manifests</td><td class="ok">تمت الإضافة في k8s/</td></tr><tr><td>Cloud architecture/policies</td><td class="ok">توثيق مرجعي AWS/Azure/GCP</td></tr><tr><td>Actual cloud deployment</td><td class="partial">غير منفذ دون حساب cloud واعتمادات وDNS وشهادات حقيقية</td></tr><tr><td>CI screenshots/cloud dashboard</td><td class="partial">يجب تصويرها بعد تشغيل GitHub/GitLab في بيئة المعتمد</td></tr></table>
+</body></html>

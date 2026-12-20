@@ -374,6 +374,14 @@ The doctor-review deliverable for Secure Design and Threat Modeling is documente
 
 The doctor-review deliverable is [`project-documentation/PHASE4_SECURITY_VERIFICATION_TESTING.md`](project-documentation/PHASE4_SECURITY_VERIFICATION_TESTING.md), covering SAST, DAST, Burp/ZAP scenarios, penetration testing, remediation evidence and acceptance criteria.
 
+### Phase 5 Secure Cloud Deployment Deliverable
+
+The doctor-review deliverable is [`project-documentation/PHASE5_CLOUD_DEPLOYMENT.md`](project-documentation/PHASE5_CLOUD_DEPLOYMENT.md), with Docker/Compose evidence, optional Kubernetes manifests in [`k8s/`](k8s/) and a GitLab DevSecOps pipeline in [`.gitlab-ci.yml`](.gitlab-ci.yml).
+
+### Phase 6 Monitoring & Incident Response Deliverable
+
+The doctor-review deliverable is [`project-documentation/PHASE6_MONITORING_INCIDENTS.md`](project-documentation/PHASE6_MONITORING_INCIDENTS.md), with an optional ELK stack in [`docker-compose.monitoring.yml`](docker-compose.monitoring.yml), incident-response procedures and patch SLAs.
+
 ---
 
 ## 👤 User Roles & Access Levels

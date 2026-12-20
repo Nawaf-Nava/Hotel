@@ -1,0 +1,110 @@
+stages:
+  - validate
+  - sast
+  - test
+  - dependency
+  - build
+  - dast
+  - deploy
+
+variables:
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+
+cache:
+  paths:
+    - .cache/pip
+
+validate:
+  stage: validate
+  image: python:3.12-slim
+  script:
+    - pip install -r backend/requirements-dev.txt
+    - cd backend
+    - python manage.py check
+    - python manage.py makemigrations --check --dry-run
+
+sast-bandit:
+  stage: sast
+  image: python:3.12-slim
+  script:
+    - pip install -r backend/requirements-dev.txt
+    - bandit -r backend/ -x backend/*/migrations,backend/**/tests.py -ll -ii -f json -o bandit-report.json
+  artifacts:
+    when: always
+    paths:
+      - bandit-report.json
+
+dependency-audit:
+  stage: dependency
+  image: python:3.12-slim
+  script:
+    - pip install pip-audit
+    - pip-audit -r backend/requirements.txt --strict
+
+unit-tests:
+  stage: test
+  image: python:3.12-slim
+  services:
+    - name: postgres:15-alpine
+      alias: postgres
+    - name: redis:7-alpine
+      alias: redis
+  variables:
+    POSTGRES_DB: hms_test
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: ci_only_password
+    DB_ENGINE: django.db.backends.postgresql
+    RDS_DB_NAME: hms_test
+    RDS_USERNAME: postgres
+    RDS_PASSWORD: ci_only_password
+    RDS_HOST: postgres
+    RDS_PORT: "5432"
+    REDIS_URL: redis://redis:6379/1
+    DEBUG: "False"
+    SECRET_KEY: ci-only-secret-key-with-at-least-50-characters-123456
+    JWT_SECRET_KEY: ci-only-jwt-secret-key-with-at-least-50-characters-123456
+    FIELD_ENCRYPTION_KEY: rIFQaW9d68pdTqlqRFx3h4ctUKPP2e6o6tSprLOv8To=
+  script:
+    - pip install -r backend/requirements-dev.txt
+    - cd backend
+    - python manage.py migrate --noinput
+    - pytest -q --no-cov
+
+build-images:
+  stage: build
+  image: docker:27-cli
+  services:
+    - docker:27-dind
+  variables:
+    DOCKER_TLS_CERTDIR: ""
+  before_script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+  script:
+    - docker build -f Dockerfile.backend -t "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHA" .
+    - docker build -f frontend/Dockerfile.frontend -t "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA" ./frontend
+    - docker push "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHA"
+    - docker push "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "staging"'
+
+zap-baseline:
+  stage: dast
+  image: ghcr.io/zaproxy/zaproxy:stable
+  script:
+    - zap-baseline.py -t http://host.docker.internal:8000/health/ -r zap-report.html -I
+  artifacts:
+    when: always
+    paths:
+      - zap-report.html
+
+deploy-production:
+  stage: deploy
+  image: alpine:3.20
+  before_script:
+    - apk add --no-cache curl
+  script:
+    - echo "Manual production deployment placeholder"
+    - echo "Apply immutable images to the approved Kubernetes/Docker environment"
+  environment:
+    name: production
+  when: manual

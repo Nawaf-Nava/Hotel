@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: hms-backend
+  namespace: hms
+spec:
+  selector:
+    app: hms-backend
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hms-frontend
+  namespace: hms
+spec:
+  selector:
+    app: hms-frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

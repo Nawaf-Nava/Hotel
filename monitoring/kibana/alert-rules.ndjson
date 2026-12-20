@@ -1,0 +1,2 @@
+{"attributes":{"title":"HMS - Login Failures Spike","kibanaSavedObjectMeta":{"searchSourceJSON":"{\"query\":{\"query\":\"hms.event_type:(login_failed OR account_locked)\",\"language\":\"kuery\"}}"},"tags":[]},"references":[],"type":"search","coreMigrationVersion":"8.15.0"}
+{"attributes":{"title":"HMS - Critical Security Events","kibanaSavedObjectMeta":{"searchSourceJSON":"{\"query\":{\"query\":\"hms.severity:critical OR hms.category:payment\",\"language\":\"kuery\"}}"},"tags":[]},"references":[],"type":"search","coreMigrationVersion":"8.15.0"}
