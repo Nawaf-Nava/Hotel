@@ -97,20 +97,13 @@ const Login = () => {
             return;
           }
 
-          // Get user from response or from localStorage as fallback
-          const userFromResponse = result.data?.user;
-          const userFromStorage = JSON.parse(localStorage.getItem('user'));
-          const loggedInUser = userFromResponse || userFromStorage;
-
-          console.log('Login successful!');
-          console.log('result.data:', result.data);
-          console.log('userFromResponse:', userFromResponse);
-          console.log('userFromStorage:', userFromStorage);
-          console.log('loggedInUser:', loggedInUser);
+          const loggedInUser = result.data?.user;
+          if (!loggedInUser) {
+            throw new Error('Login response did not include the user profile.');
+          }
 
           // Use intended path if user was redirected, otherwise use role-based redirect
           const redirectPath = intendedPath || getRedirectPath(loggedInUser);
-          console.log('Redirecting to:', redirectPath);
           navigate(redirectPath, { replace: true });
         } else {
           setError(result.error || 'Incorrect username or password. Please try again.');

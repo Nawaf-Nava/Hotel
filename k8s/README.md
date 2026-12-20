@@ -22,3 +22,5 @@ Security defaults:
 - Resource requests/limits
 - Default-deny NetworkPolicy model
 - TLS ingress and 10 MB body limit
+
+The sample NetworkPolicy permits DNS and backend egress only to namespace `hms-data` on MySQL/PostgreSQL/Redis ports. Label the approved data namespace accordingly, or replace that selector with the exact pod selectors for the database and Redis. If the services are managed outside the cluster, add provider-specific egress IP/CIDR rules; do not open unrestricted egress.

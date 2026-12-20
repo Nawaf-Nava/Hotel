@@ -1,3 +1,4 @@
+import { getMediaUrl } from '../../services/apiConfig.js';
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -29,7 +30,7 @@ const HotelCard = ({ hotel, onClick }) => {
     if (hotel.galleries && hotel.galleries.length > 0) {
       const gallery = hotel.galleries[0];
       if (gallery.images && gallery.images.length > 0) {
-        return gallery.images.map(img => `http://localhost:8000${img.image}`);
+        return gallery.images.map(img => getMediaUrl(img.image));
       }
     }
     return [];

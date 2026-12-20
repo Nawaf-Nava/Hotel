@@ -47,7 +47,7 @@ Trust boundaries:
 ## 2. Authentication & Session Flow
 
 - **Registration:** guests register with password complexity validation; verification email token issued. Guests must verify email before login.
-- **Login:** `POST /auth/login/` → lockout check (Redis + DB) → active/email-verified checks → password authentication → optional 2FA challenge (`temp_token` with attempt limit and TTL) → JWT access (15 min) + refresh (7 days) returned.
+- **Login:** `POST /auth/login/` → lockout check (Redis + DB) → active/email-verified checks → password authentication → optional 2FA challenge (`temp_token` with attempt limit and TTL) → JWT access (15 min) in the response and refresh (7 days) in an HttpOnly cookie.
 - **Token use:** `Authorization: Bearer <access>` for API; frontend Axios interceptors attach token and refresh on 401, rotating and persisting refresh tokens.
 - **Logout:** refresh token blacklisted.
 - **2FA:** TOTP secret encrypted at rest via `EncryptedCharField`; backup codes stored hashed; staff/manager/admin only; email OTP supported.
@@ -70,7 +70,7 @@ Trust boundaries:
 ## 4. Data Protection
 
 - **Passwords:** Argon2id (preferred), never logged or returned.
-- **Sensitive fields:** `EncryptedCharField` (Fernet) used for 2FA secrets and saved-card cardholder/expiry/token data. Key from `FIELD_ENCRYPTION_KEY`, required in production.
+- **Sensitive fields:** `EncryptedCharField` uses AES-256-GCM for new writes and can read legacy Fernet values for migration. Encryption is field-selective, not blanket encryption of all personal data or database storage. Key from `FIELD_ENCRYPTION_KEY`, required in production.
 - **Saved cards:** only card type, last four, encrypted display data and encrypted local token; CVV discarded after validation; full PAN never persisted.
 - **Transport:** TLS at edge proxy; HSTS; secure/HttpOnly/SameSite=Lax cookies; `USE_X_FORWARDED_PROTO` opt-in when behind trusted proxy.
 - **Secrets:** supplied via environment/.env or deployment secret manager; `.env.examples` placeholders only.
@@ -105,10 +105,11 @@ Trust boundaries:
 |---------|-------|---------|
 | Factory | `restaurants/services.py: OrderFactory` | Centralised construction of `RestaurantOrder` with validated order type/booking/table rules before pricing and stock handling. |
 | Adapter | `restaurants/services.py: RoomChargeAdapter` | Adapts restaurant order charging to the shared booking/payment ledger API (`payments/services.py`). |
+| Adapter | `payments/gateways.py`, `payments/providers/stripe_gateway.py` | Resolves a server-configured provider behind a contract; validates signed webhooks and keeps raw card details out of the application. |
 | Service layer / Manager | `RestaurantOrderService`, `GuestServiceManager`, `payments/services.py` | Encapsulates state transitions, pricing, stock changes and ledger operations away from views/serializers. |
 | Proxy | `nginx/nginx.conf`, frontend nginx proxy | Reverse proxy/TLS termination and same-origin API gateway in production. |
 
-Classic GoF Singleton is intentionally not forced; Django settings/app registry and module-level service functions provide single-instance coordination where needed.
+Classic GoF Singleton is intentionally not forced. Django manages database connection lifecycle through its ORM; a custom global connection singleton could share connection or request state unsafely.
 
 ## 9. Current Architecture Gaps
 

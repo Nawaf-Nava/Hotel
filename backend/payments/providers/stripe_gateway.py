@@ -14,7 +14,7 @@ import time
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
 from django.conf import settings # pyright: ignore[reportMissingModuleSource]
@@ -70,9 +70,19 @@ class StripeGateway(PaymentGateway):
             raise GatewayConfigurationError(
                 'STRIPE_SECRET_KEY does not look like a Stripe secret key.'
             )
-        if not self.api_base.startswith('https://'):
+        parsed_base = urlparse(self.api_base)
+        if (
+            parsed_base.scheme != 'https'
+            or parsed_base.hostname != 'api.stripe.com'
+            or parsed_base.port is not None
+            or parsed_base.username is not None
+            or parsed_base.password is not None
+            or parsed_base.path not in ('', '/')
+            or parsed_base.query
+            or parsed_base.fragment
+        ):
             raise GatewayConfigurationError(
-                'STRIPE_API_BASE must use HTTPS.'
+                'STRIPE_API_BASE must be the official https://api.stripe.com origin.'
             )
 
     def _request(self, method, path, *, form=None, idempotency_key=None, timeout=15):

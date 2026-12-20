@@ -1,7 +1,8 @@
 """
 Encryption utilities for sensitive data at rest.
 
-Uses Fernet symmetric encryption (AES-128-CBC with HMAC).
+Uses AES-256-GCM for new values. Existing Fernet values remain readable so
+data written by older releases can be migrated without losing access.
 The encryption key must be configured in settings.FIELD_ENCRYPTION_KEY.
 
 Usage:
@@ -11,7 +12,11 @@ Usage:
     decrypted = decrypt_value(encrypted)
 """
 
+import base64
+import os
+
 from cryptography.fernet import Fernet, InvalidToken
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from django.conf import settings
 import logging
 
@@ -32,17 +37,22 @@ def get_encryption_key():
     if not key:
         raise ValueError(
             "FIELD_ENCRYPTION_KEY not configured in settings. "
-            "Generate a key with: python -c \"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\""
+            "Generate a key with: python -c \"import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())\""
         )
-    # Handle both string and bytes
     if isinstance(key, str):
-        return key.encode()
-    return key
+        key = key.encode('ascii')
+    try:
+        decoded = base64.urlsafe_b64decode(key)
+    except Exception as exc:
+        raise ValueError('FIELD_ENCRYPTION_KEY must be a URL-safe base64 key.') from exc
+    if len(decoded) != 32:
+        raise ValueError('FIELD_ENCRYPTION_KEY must decode to exactly 32 bytes.')
+    return decoded
 
 
 def encrypt_value(value):
     """
-    Encrypt a string value using Fernet.
+    Encrypt a string value using AES-256-GCM with a fresh nonce.
 
     Args:
         value: The plaintext string to encrypt
@@ -54,20 +64,21 @@ def encrypt_value(value):
         return value
 
     try:
-        f = Fernet(get_encryption_key())
-        # Ensure value is string
         if not isinstance(value, str):
             value = str(value)
-        encrypted = f.encrypt(value.encode('utf-8'))
-        return encrypted.decode('utf-8')
-    except Exception as e:
-        logger.error(f"Encryption failed: {e}")
+        nonce = os.urandom(12)
+        encrypted = AESGCM(get_encryption_key()).encrypt(
+            nonce, value.encode('utf-8'), None
+        )
+        return 'v2:' + base64.urlsafe_b64encode(nonce + encrypted).decode('ascii')
+    except Exception:
+        logger.error('Encryption failed')
         raise
 
 
 def decrypt_value(value):
     """
-    Decrypt a Fernet-encrypted value.
+    Decrypt AES-256-GCM values and legacy Fernet values.
 
     Args:
         value: The encrypted base64-encoded string
@@ -79,14 +90,22 @@ def decrypt_value(value):
         return value
 
     try:
-        f = Fernet(get_encryption_key())
-        decrypted = f.decrypt(value.encode('utf-8'))
-        return decrypted.decode('utf-8')
+        key = get_encryption_key()
+        if value.startswith('v2:'):
+            payload = base64.urlsafe_b64decode(value[3:].encode('ascii'))
+            if len(payload) < 12 + 16:
+                raise ValueError('Invalid AES-GCM encrypted value.')
+            return AESGCM(key).decrypt(payload[:12], payload[12:], None).decode('utf-8')
+        # Fernet derives its signing/encryption subkeys from the same 32-byte
+        # base64 key, preserving compatibility with existing encrypted rows.
+        return Fernet(base64.urlsafe_b64encode(key)).decrypt(
+            value.encode('utf-8')
+        ).decode('utf-8')
     except InvalidToken:
         logger.warning("Failed to decrypt value - invalid token or key mismatch")
         # Return the value as-is if it's not encrypted (for migration compatibility)
         # Fernet-encrypted values always start with 'gAAAAA'
-        if not value.startswith('gAAAAA'):
+        if not value.startswith('gAAAAA') and not value.startswith('v2:'):
             return value
         raise
     except Exception as e:
@@ -96,7 +115,7 @@ def decrypt_value(value):
 
 def is_encrypted(value):
     """
-    Check if a value appears to be Fernet-encrypted.
+    Check if a value appears to be encrypted by a supported format.
 
     Fernet tokens always start with 'gAAAAA' (base64 encoding of version byte).
 
@@ -108,17 +127,17 @@ def is_encrypted(value):
     """
     if not value or not isinstance(value, str):
         return False
-    return value.startswith('gAAAAA')
+    return value.startswith(('v2:', 'gAAAAA'))
 
 
 def generate_key():
     """
-    Generate a new Fernet encryption key.
+    Generate a 32-byte URL-safe key for AES-256-GCM (also legacy Fernet compatible).
 
     Returns:
-        str: A new base64-encoded Fernet key
+        str: A new URL-safe base64-encoded AES-256 key
 
     Usage:
         Store this key securely in your .env file as FIELD_ENCRYPTION_KEY
     """
-    return Fernet.generate_key().decode('utf-8')
+    return base64.urlsafe_b64encode(os.urandom(32)).decode('ascii')

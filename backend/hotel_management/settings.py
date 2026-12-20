@@ -112,6 +112,7 @@ INSTALLED_APPS = [
     'rest_framework',
     'rest_framework_simplejwt',
     'rest_framework_simplejwt.token_blacklist',
+    'oauth2_provider',
     'corsheaders',
     'django_filters',
     'drf_spectacular',
@@ -131,6 +132,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -172,7 +174,16 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-DB_ENGINE = config('DB_ENGINE', default='django.db.backends.postgresql')
+# PyMySQL provides the MySQL DB-API driver without requiring system headers.
+# Django's MySQL backend imports the compatible MySQLdb module name.
+try:
+    import pymysql
+
+    pymysql.install_as_MySQLdb()
+except ImportError:
+    pass
+
+DB_ENGINE = config('DB_ENGINE', default='django.db.backends.mysql')
 if (
     TESTING
     and not os.environ.get('DB_ENGINE')
@@ -197,11 +208,15 @@ else:
         'default': {
             'ENGINE': DB_ENGINE,
             'NAME': config('RDS_DB_NAME', default='hotel_management_system'),
-            'USER': config('RDS_USERNAME', default='postgres'),
+            'USER': config('RDS_USERNAME', default='hms_user'),
             'PASSWORD': config('RDS_PASSWORD', default=''),
             'HOST': config('RDS_HOST', default='localhost'),
-            'PORT': config('RDS_PORT', default='5432'),
+            'PORT': config(
+                'RDS_PORT',
+                default='3306' if DB_ENGINE == 'django.db.backends.mysql' else '5432',
+            ),
             'CONN_MAX_AGE': 60,
+            **({'OPTIONS': {'charset': 'utf8mb4'}} if DB_ENGINE == 'django.db.backends.mysql' else {}),
         }
     }
 
@@ -274,6 +289,12 @@ USE_TZ = True
 
 STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {
+        'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage',
+    },
+}
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
@@ -286,10 +307,11 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # REST Framework Configuration
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
+        'oauth2_provider.contrib.rest_framework.OAuth2Authentication',
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     ),
     'DEFAULT_PERMISSION_CLASSES': (
-        'rest_framework.permissions.IsAuthenticated',
+        'core.permissions.IsAuthenticatedOrScopedOAuth',
     ),
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 20,
@@ -314,6 +336,28 @@ REST_FRAMEWORK = {
     },
 }
 
+# OAuth 2.0 server and scoped API tokens. Authorization Code requires PKCE;
+# implicit/password grants and query-string bearer tokens are disabled.
+OAUTH2_PROVIDER = {
+    'ACCESS_TOKEN_EXPIRE_SECONDS': 900,
+    'REFRESH_TOKEN_EXPIRE_SECONDS': 7 * 24 * 60 * 60,
+    'ROTATE_REFRESH_TOKEN': True,
+    'REFRESH_TOKEN_REUSE_PROTECTION': True,
+    'PKCE_REQUIRED': True,
+    'ALLOWED_REDIRECT_URI_SCHEMES': ['http', 'https'] if DEBUG else ['https'],
+    'SCOPES': {'read': 'Read API resources', 'write': 'Change API resources'},
+    'DEFAULT_SCOPES': ['read'],
+    'OAUTH2_GRANT_TYPES_SUPPORTED': ['authorization_code', 'refresh_token'],
+    'COMPLIANT_BCP_RFC9700_IMPLICIT_GRANT': True,
+    'COMPLIANT_BCP_RFC9700_PASSWORD_GRANT': True,
+    'COMPLIANT_BCP_RFC9700_PKCE_METHOD': True,
+    'COMPLIANT_BCP_RFC9700_ACCESS_TOKEN_TRANSPORT': True,
+    'COMPLIANT_BCP_RFC9700_AUTHZ_RESPONSE_ISS': True,
+    'COMPLIANT_BCP_RFC9700_TOKEN_STORAGE': True,
+    'COMPLIANT_BCP_RFC9700_REFRESH_TOKEN': True,
+    'COMPLIANT_BCP_RFC9700_REDIRECT_URI_SCHEME': True,
+}
+
 # Password hashing: Argon2id is the preferred algorithm. PBKDF2 remains as
 # a fallback so existing password hashes continue to verify.
 PASSWORD_HASHERS = [
@@ -326,6 +370,15 @@ PASSWORD_HASHERS = [
 # JWT Configuration
 from datetime import timedelta
 
+JWT_SIGNING_KEY = config('JWT_SECRET_KEY', default='')
+if not JWT_SIGNING_KEY:
+    if DEBUG or TESTING:
+        JWT_SIGNING_KEY = SECRET_KEY
+    else:
+        raise ImproperlyConfigured(
+            'JWT_SECRET_KEY must be configured separately in production.'
+        )
+
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=config('JWT_ACCESS_TOKEN_LIFETIME', default=15, cast=int)),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=config('JWT_REFRESH_TOKEN_LIFETIME', default=7, cast=int)),
@@ -333,7 +386,7 @@ SIMPLE_JWT = {
     'BLACKLIST_AFTER_ROTATION': True,
     'UPDATE_LAST_LOGIN': True,
     'ALGORITHM': 'HS256',
-    'SIGNING_KEY': config('JWT_SECRET_KEY', default=SECRET_KEY),
+    'SIGNING_KEY': JWT_SIGNING_KEY,
     'AUTH_HEADER_TYPES': ('Bearer',),
     # Only accept tokens issued by this service with standard claims.
     'AUDIENCE': None,
@@ -341,6 +394,15 @@ SIMPLE_JWT = {
     'JWK_URL': None,
     'LEEWAY': 0,
 }
+
+# Refresh tokens are delivered only through a host-only HttpOnly cookie.
+# The frontend keeps short-lived access tokens in memory.
+JWT_REFRESH_COOKIE_NAME = config('JWT_REFRESH_COOKIE_NAME', default='hms_refresh')
+JWT_REFRESH_COOKIE_PATH = '/auth/'
+JWT_REFRESH_COOKIE_SAMESITE = config(
+    'JWT_REFRESH_COOKIE_SAMESITE', default='Lax'
+)
+JWT_REFRESH_COOKIE_SECURE = not DEBUG and not TESTING
 
 # CORS Configuration
 # Origins must be explicit. Wildcards are never combined with credentials.
@@ -459,6 +521,12 @@ LOGGING = {
             'format': '{asctime} {levelname} {name} {message}',
             'style': '{',
         },
+        # Security events are already JSON. Keep the message unwrapped so
+        # Filebeat/Logstash can parse it as one structured event.
+        'security_json': {
+            'format': '{message}',
+            'style': '{',
+        },
     },
     'handlers': {
         'console': {
@@ -483,6 +551,7 @@ LOGGING = {
         },
         'security': {
             'handlers': ['console'],
+            'formatter': 'security_json',
             'level': 'INFO',
             'propagate': False,
         },

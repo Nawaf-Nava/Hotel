@@ -67,6 +67,9 @@ class Gallery(models.Model):
     name = models.CharField(max_length=200)
     description = models.TextField(blank=True)
     gallery_type = models.CharField(max_length=20, choices=TYPE_CHOICES)
+    # A nullable slot lets MySQL enforce one hotel gallery while allowing any
+    # number of room galleries (MySQL permits multiple NULLs in unique keys).
+    hotel_gallery_key = models.CharField(max_length=10, null=True, blank=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -74,13 +77,17 @@ class Gallery(models.Model):
         ordering = ['gallery_type', 'name']
         verbose_name_plural = 'galleries'
         constraints = [
-            # Only one hotel gallery per hotel
             models.UniqueConstraint(
-                fields=['hotel'],
-                condition=models.Q(gallery_type='hotel'),
-                name='unique_hotel_gallery'
+                fields=['hotel', 'hotel_gallery_key'],
+                name='unique_hotel_gallery_slot',
             )
         ]
+
+    def save(self, *args, **kwargs):
+        self.hotel_gallery_key = 'hotel' if self.gallery_type == 'hotel' else None
+        if kwargs.get('update_fields') is not None:
+            kwargs['update_fields'] = set(kwargs['update_fields']) | {'hotel_gallery_key'}
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.name} ({self.gallery_type})"

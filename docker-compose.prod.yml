@@ -13,12 +13,12 @@ services:
     ports: []
 
   nginx:
-    image: nginx:1.27-alpine
+    image: nginx/nginx-unprivileged:1.30.9-alpine3.24-perl
     container_name: hms_proxy
     restart: unless-stopped
     ports:
-      - "80:80"
-      - "443:443"
+      - "80:8080"
+      - "443:8443"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./nginx/certs:/etc/nginx/certs:ro
@@ -34,8 +34,6 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    cap_add:
-      - NET_BIND_SERVICE
     networks:
       - edge
 

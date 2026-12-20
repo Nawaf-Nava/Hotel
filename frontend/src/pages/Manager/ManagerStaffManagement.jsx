@@ -1,3 +1,4 @@
+import { getMediaUrl } from '../../services/apiConfig.js';
 import React, { useState, useEffect } from 'react';
 import {
   Box,
@@ -373,7 +374,7 @@ const ManagerStaffManagement = () => {
                   >
                     {/* Avatar */}
                     <Avatar
-                      src={user.profile_picture ? `http://localhost:8000${user.profile_picture}` : undefined}
+                      src={user.profile_picture ? getMediaUrl(user.profile_picture) : undefined}
                       sx={{
                         width: 48,
                         height: 48,

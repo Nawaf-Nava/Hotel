@@ -1,3 +1,4 @@
+import { getMediaUrl } from '../../services/apiConfig.js';
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -333,7 +334,7 @@ const Profile = () => {
         if (data.profile_picture) {
           setPreviewUrl(data.profile_picture.startsWith('http')
             ? data.profile_picture
-            : `http://localhost:8000${data.profile_picture}`
+            : getMediaUrl(data.profile_picture)
           );
         }
         setLoading(false);

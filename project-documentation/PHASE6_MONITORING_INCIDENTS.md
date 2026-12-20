@@ -5,8 +5,8 @@
 | البيان | القيمة |
 |--------|--------|
 | تاريخ التحديث | 2026-12-20 |
-| المراقبة الحالية | Security Center، AuditLog، LoginAuditLog، JSON logs، Docker/DB/Redis health |
-| المراقبة الموسعة | ELK Docker stack اختياري في `docker-compose.monitoring.yml` |
+| المراقبة الحالية | Security Center، AuditLog، LoginAuditLog، structured JSON security stdout، Docker/DB/Redis health |
+| المراقبة الموسعة | ELK Docker stack اختياري في `docker-compose.monitoring.yml`؛ Docker stdout فقط |
 | الاستجابة | خطة خمس مراحل وسيناريو تسريب 500 بطاقة |
 | الترقيعات | ملف سياسة ومواعيد وrollback مخصص |
 
@@ -37,7 +37,9 @@
   - failed logins وsecurity/audit events
   - recent alerts/recent events
 
-لوحة ELK الاختيارية تتضمن ملفات تحت `monitoring/kibana/` و`docker-compose.monitoring.yml`، وتربط Docker stdout بـLogstash عبر Filebeat.
+مركز الأمن هو لوحة التطبيق الفعلية. ملفات Kibana في `monitoring/kibana/alert-rules.ndjson` هي **Saved Searches قابلة للاستيراد** وليست Kibana scheduled rule objects؛ التنبيه الفوري المفعّل في التطبيق ينتج `SecurityAlert` وإشعارًا داخليًا عند قفل الحساب وبعض إشعارات webhook المشبوهة. يلزم إنشاء Connector وElasticsearch query rules في Kibana لإرسال تنبيهات SIEM مجدولة خارج التطبيق. ELK يجمع Docker stdout عبر Filebeat؛ لا يجمع عمليات Django/Vite التي تعمل مباشرة على Linux.
+
+سجلات logger `security` تخرج كسطر JSON خام يحوي `event_type`, `category`, `action`, `severity`, `success`, actor وIP. لا تضع في هذه السجلات كلمات مرور أو tokens أو PAN/CVV أو أسرار مزود الدفع. صلاحيات ELK والاحتفاظ والتشفير أثناء النقل إعدادات نشر مطلوبة.
 
 ### 1.3 قواعد التنبيه
 
@@ -157,7 +159,7 @@
 ## 5. معايير القبول للمرحلة السادسة
 
 1. لوحة Security Center تعرض alerts ومقاييس failed login وDB/cache وhealth/security events.
-2. ELK أو بديل موثق في compose وdashboard/alerts export؛ لا يوجد PAN/secret ingestion.
+2. ELK اختياري في Compose، وSaved Searches قابلة للاستيراد؛ تنبيهات التطبيق الفورية تعمل للأحداث المحددة أعلاه. تنبيهات Kibana المجدولة تحتاج Connector وقواعد تُنشأ في بيئة ELK المستهدفة. لا يوجد PAN/secret ingestion.
 3. خطة incident response تتضمن identification/containment/eradication/recovery/lessons learned.
 4. سيناريو تسريب 500 بطاقة يحدد احتواء وتوثيق وإشعارات وفحص بيانات وpost-incident.
 5. patch management يحتوي SLA للتصنيف واختبار staging وrollback/owner tracking.

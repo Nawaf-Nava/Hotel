@@ -1,7 +1,7 @@
 import api from './api';
 import axios from 'axios';
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+import { API_BASE_URL } from './apiConfig';
+import { getAccessToken } from './tokenStore';
 
 /**
  * Gallery Service
@@ -136,7 +136,7 @@ const galleryService = {
         formData.append('sort_order', imageData.sort_order);
       }
 
-      const token = localStorage.getItem('access_token');
+      const token = getAccessToken();
       const response = await axios.post(
         `${API_BASE_URL}/api/hotels/gallery-images/`,
         formData,

@@ -6,11 +6,16 @@ Edited By:
 -> Ismail Wasiu Abdul Samad, UWE ID: 24050765
 """
 
+import json
+import logging
+
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 from authentication.models import LoginAuditLog
 
 
 User = get_user_model()
+security_logger = logging.getLogger('security')
 
 
 class AuditLogger:
@@ -31,6 +36,23 @@ class AuditLogger:
         """Extract user agent from request"""
         return request.META.get('HTTP_USER_AGENT', '')[:500]  # Limit to 500 chars
 
+    @staticmethod
+    def _emit_event(event_type, request, username, success, failed_attempts=None):
+        """Send authentication events to stdout for SIEM collection."""
+        payload = {
+            'timestamp': timezone.now().isoformat(),
+            'event_type': event_type,
+            'category': 'authentication',
+            'action': event_type,
+            'severity': 'warning' if not success or event_type == 'account_locked' else 'info',
+            'success': success,
+            'actor': username,
+            'ip': AuditLogger._get_client_ip(request),
+        }
+        if failed_attempts is not None:
+            payload['failed_attempts'] = failed_attempts
+        security_logger.info(json.dumps(payload, ensure_ascii=False))
+
     @classmethod
     def log_login_success(cls, request, user):
         """
@@ -48,6 +70,7 @@ class AuditLogger:
             user_agent=cls._get_user_agent(request),
             success=True
         )
+        cls._emit_event('login_success', request, user.username, True)
 
     @classmethod
     def log_login_failed(cls, request, username, reason='Invalid credentials', failed_attempts=None):
@@ -75,6 +98,7 @@ class AuditLogger:
             failure_reason=reason,
             failed_attempts_count=failed_attempts
         )
+        cls._emit_event('login_failed', request, username, False, failed_attempts)
 
     @classmethod
     def log_account_locked(cls, request, username, failed_attempts=None):
@@ -101,6 +125,7 @@ class AuditLogger:
             failure_reason='Account locked due to multiple failed attempts',
             failed_attempts_count=failed_attempts
         )
+        cls._emit_event('account_locked', request, username, False, failed_attempts)
 
     @classmethod
     def log_logout(cls, request, user):
@@ -119,6 +144,7 @@ class AuditLogger:
             user_agent=cls._get_user_agent(request),
             success=True
         )
+        cls._emit_event('logout', request, getattr(user, 'username', 'unknown'), True)
 
     
     @classmethod
@@ -139,6 +165,7 @@ class AuditLogger:
             success=True,
             failure_reason='password changed successfully changed by the user'
         )
+        cls._emit_event('password_change', request, user.username, True)
 
     @classmethod
     def log_profile_update(cls, request, user, changed_fields_list):
@@ -160,6 +187,7 @@ class AuditLogger:
             success=True,
             failure_reason=message
         )
+        cls._emit_event('profile_update', request, user.username, True)
 
     '''
     @classmethod
@@ -196,6 +224,7 @@ class AuditLogger:
             user_agent=cls._get_user_agent(request),
             success=True
         )
+        cls._emit_event('token_refresh', request, user.username, True)
 
     @classmethod
     def get_recent_logs(cls, username=None, limit=50):

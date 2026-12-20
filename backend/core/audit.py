@@ -39,8 +39,11 @@ def log_security_event(
     severity = _infer_severity(action, metadata)
     payload = {
         'timestamp': timezone.now().isoformat(),
+        'event_type': action,
         'category': category,
         'action': action,
+        'severity': severity,
+        'success': metadata.get('success', True),
         'actor_id': getattr(user, 'id', None),
         'actor': getattr(user, 'username', None) if user else None,
         'ip': ip,
@@ -109,8 +112,11 @@ def log_event(
     ip = _client_ip(request)
     payload = {
         'timestamp': timezone.now().isoformat(),
+        'event_type': action,
         'category': 'audit',
         'action': action,
+        'severity': severity if severity in ('info', 'warning', 'critical') else 'info',
+        'success': metadata.get('success', True),
         'actor_id': getattr(user, 'id', None),
         'actor': getattr(user, 'username', None) if user else None,
         'ip': ip,

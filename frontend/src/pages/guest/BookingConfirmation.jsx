@@ -1,3 +1,4 @@
+import { getMediaUrl } from '../../services/apiConfig.js';
 /**
  * Booking Confirmation Page - Review booking details and create a reservation
  * Airbnb-style beautiful checkout experience
@@ -339,7 +340,7 @@ const BookingConfirmation = () => {
     // Check room's own gallery (singular - from RoomDetailSerializer)
     if (room.gallery?.images && room.gallery.images.length > 0) {
       return room.gallery.images.map(img =>
-        img.image?.startsWith('http') ? img.image : `http://localhost:8000${img.image}`
+        img.image?.startsWith('http') ? img.image : getMediaUrl(img.image)
       );
     }
     // Check room galleries (plural - alternative structure)
@@ -347,7 +348,7 @@ const BookingConfirmation = () => {
       const gallery = room.galleries[0];
       if (gallery.images && gallery.images.length > 0) {
         return gallery.images.map(img =>
-          img.image?.startsWith('http') ? img.image : `http://localhost:8000${img.image}`
+          img.image?.startsWith('http') ? img.image : getMediaUrl(img.image)
         );
       }
     }

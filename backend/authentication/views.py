@@ -17,6 +17,7 @@ from rest_framework.views import APIView
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenRefreshView
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from django.contrib.auth import authenticate
 from .forms import CustomUserCreationForm
 from .serializers import (
@@ -29,6 +30,7 @@ from . import two_factor
 from .utils import LoginAttemptTracker, AuditLogger
 from django.contrib.auth import update_session_auth_hash
 from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.throttling import ScopedRateThrottle
 from django.conf import settings
 from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
 from django.utils.encoding import force_bytes, force_str
@@ -41,6 +43,27 @@ from django.contrib.auth import get_user_model
 from .permissions import IsAdminUserCustom, IsAdminOrManager
 from django.db.models import Q
 from core.signals import admin_action_performed, profile_updated
+
+
+def _set_refresh_cookie(response, refresh_token):
+    lifetime = settings.SIMPLE_JWT['REFRESH_TOKEN_LIFETIME']
+    response.set_cookie(
+        settings.JWT_REFRESH_COOKIE_NAME,
+        str(refresh_token),
+        max_age=int(lifetime.total_seconds()),
+        httponly=True,
+        secure=settings.JWT_REFRESH_COOKIE_SECURE,
+        samesite=settings.JWT_REFRESH_COOKIE_SAMESITE,
+        path=settings.JWT_REFRESH_COOKIE_PATH,
+    )
+
+
+def _clear_refresh_cookie(response):
+    response.delete_cookie(
+        settings.JWT_REFRESH_COOKIE_NAME,
+        path=settings.JWT_REFRESH_COOKIE_PATH,
+        samesite=settings.JWT_REFRESH_COOKIE_SAMESITE,
+    )
 
 
 
@@ -234,16 +257,17 @@ class LoginAPIView(APIView):
             # Generate JWT tokens
             refresh = RefreshToken.for_user(user)
 
-            return Response(
+            response = Response(
                 {
                     "message": "Login successful",
                     "access": str(refresh.access_token),
-                    "refresh": str(refresh),
                     "user": UserSerializer(user).data,
                     "token_type": "Bearer"
                 },
                 status=status.HTTP_200_OK
             )
+            _set_refresh_cookie(response, refresh)
+            return response
         else:
             # Failed login - record in Redis
             attempt_result = LoginAttemptTracker.record_failed_attempt(username)
@@ -314,13 +338,16 @@ class LogoutAPIView(APIView):
     API endpoint for user logout
 
     POST /auth/logout/
-    Required: refresh token in request body
+    Refresh token is read from the HttpOnly cookie.
 
     Blacklists the refresh token to prevent further use
     """
     def post(self, request):
         try:
-            refresh_token = request.data.get("refresh")
+            refresh_token = (
+                request.COOKIES.get(settings.JWT_REFRESH_COOKIE_NAME)
+                or request.data.get('refresh')
+            )
             
             if not refresh_token:
                 return Response(
@@ -335,15 +362,19 @@ class LogoutAPIView(APIView):
             if request.user.is_authenticated:
                 AuditLogger.log_logout(request, request.user)
 
-            return Response(
+            response = Response(
                 {"message": "Logout successful"},
                 status=status.HTTP_200_OK
             )
+            _clear_refresh_cookie(response)
+            return response
         except Exception as e:
-            return Response(
+            response = Response(
                 {"error": "Invalid token or token already blacklisted"},
                 status=status.HTTP_400_BAD_REQUEST
             )
+            _clear_refresh_cookie(response)
+            return response
 
 
 class TokenRefreshAPIView(TokenRefreshView):
@@ -355,7 +386,26 @@ class TokenRefreshAPIView(TokenRefreshView):
     
     Returns new access token
     """
-    pass
+    def post(self, request, *args, **kwargs):
+        refresh_token = (
+            request.COOKIES.get(settings.JWT_REFRESH_COOKIE_NAME)
+            or request.data.get('refresh')
+        )
+        serializer = TokenRefreshSerializer(data={'refresh': refresh_token})
+        if not serializer.is_valid():
+            response = Response(
+                {'detail': 'Refresh session is invalid or expired.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+            _clear_refresh_cookie(response)
+            return response
+
+        data = dict(serializer.validated_data)
+        rotated_refresh = data.pop('refresh', None)
+        response = Response(data, status=status.HTTP_200_OK)
+        if rotated_refresh:
+            _set_refresh_cookie(response, rotated_refresh)
+        return response
 
 
 class UserProfileAPIView(APIView):
@@ -383,6 +433,108 @@ class UserProfileAPIView(APIView):
             )
             return Response(serializer.data, status=status.HTTP_200_OK)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class PersonalDataExportAPIView(APIView):
+    """Export the authenticated guest's own profile and booking records.
+
+    Deliberately excludes credentials, 2FA secrets, staff-only fields, raw
+    gateway responses, saved-card tokens, and other users' data.
+    """
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'sensitive'
+
+    def get(self, request):
+        from bookings.models import Booking
+        from payments.models import Invoice, Payment
+        from core.audit import log_security_event
+
+        user = request.user
+        def iso(value):
+            return value.isoformat() if value is not None else None
+
+        bookings = list(Booking.objects.filter(user=user).select_related('hotel').order_by('id'))
+        booking_ids = [booking.id for booking in bookings]
+        invoices = list(
+            Invoice.objects.filter(booking_id__in=booking_ids)
+            .select_related('booking').order_by('id')
+        )
+        payments = list(
+            Payment.objects.filter(booking_id__in=booking_ids)
+            .select_related('booking').order_by('id')
+        )
+        currencies_by_booking = {}
+        for invoice in invoices:
+            currencies_by_booking.setdefault(invoice.booking_id, invoice.currency)
+
+        payload = {
+            'exported_at': timezone.now().isoformat(),
+            'profile': {
+                'username': user.username,
+                'email': user.email,
+                'first_name': user.first_name,
+                'last_name': user.last_name,
+                'phone_number': user.phone_number,
+                'date_of_birth': iso(user.date_of_birth),
+                'address': user.address,
+                'city': user.city,
+                'country': user.country,
+                'postal_code': user.postal_code,
+                'created_at': iso(user.created_at),
+            },
+            'bookings': [{
+                'reference': booking.booking_reference,
+                'hotel': booking.hotel.name if booking.hotel else None,
+                'room_type': booking.room_type_requested,
+                'check_in_date': iso(booking.check_in_date),
+                'check_out_date': iso(booking.check_out_date),
+                'guests_count': booking.guests_count,
+                'status': booking.status,
+                'payment_status': booking.payment_status,
+                'total_price': str(booking.total_price),
+                'currency': currencies_by_booking.get(booking.id),
+            } for booking in bookings],
+            'invoices': [{
+                'number': invoice.invoice_number,
+                'booking_reference': invoice.booking.booking_reference,
+                'status': invoice.status,
+                'currency': invoice.currency,
+                'subtotal': str(invoice.subtotal),
+                'tax_amount': str(invoice.tax_amount),
+                'total_amount': str(invoice.total_amount),
+                'amount_paid': str(invoice.amount_paid),
+                'issued_date': iso(invoice.issued_date),
+                'due_date': iso(invoice.due_date),
+            } for invoice in invoices],
+            'payments': [{
+                'reference': payment.payment_reference,
+                'booking_reference': payment.booking.booking_reference,
+                'status': payment.status,
+                'currency': payment.currency,
+                'amount': str(payment.amount),
+                'refund_amount': str(payment.refund_amount),
+                'created_at': iso(payment.created_at),
+                'processed_at': iso(payment.processed_at),
+            } for payment in payments],
+            'excluded': [
+                'passwords and authentication tokens',
+                'two-factor secrets and recovery codes',
+                'full payment card data and provider tokens',
+                'internal staff notes and security logs',
+            ],
+        }
+        log_security_event(
+            user, 'privacy', 'personal_data_export',
+            description='Authenticated user exported their personal data.',
+            request=request,
+            metadata={'success': True, 'booking_count': len(bookings),
+                      'invoice_count': len(invoices), 'payment_count': len(payments)},
+        )
+        response = Response(payload)
+        response['Content-Disposition'] = 'attachment; filename="hotel-personal-data.json"'
+        response['Cache-Control'] = 'no-store, private'
+        return response
     
 class PasswordChangeAPIView(APIView):
     """
@@ -1081,13 +1233,14 @@ class TwoFactorVerifyAPIView(APIView):
         # Generate JWT tokens
         refresh = RefreshToken.for_user(user)
 
-        return Response({
+        response = Response({
             "message": "Login successful",
             "access": str(refresh.access_token),
-            "refresh": str(refresh),
             "user": UserSerializer(user).data,
             "token_type": "Bearer"
         }, status=status.HTTP_200_OK)
+        _set_refresh_cookie(response, refresh)
+        return response
 
 
 @method_decorator(csrf_exempt, name='dispatch')

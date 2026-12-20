@@ -70,7 +70,7 @@ SAST/DAST: GitHub workflows للبندقية، Dependency-Check، ZAP، Docker،
 
 Docker وCompose وproduction TLS موجودة، Docker images multi-stage، non-root وread-only/Network isolation. Kubernetes templates في `k8s/` وGitLab alternative في `.gitlab-ci.yml`.
 
-المراقبة: Security Center، `/api/monitoring/overview/`, `/api/audit-logs/`, `/api/security-alerts/`, health, Docker healthchecks وJSON logs. ELK optional في `docker-compose.monitoring.yml` مع Filebeat/Logstash/Elasticsearch/Kibana.
+المراقبة: Security Center، `/api/monitoring/overview/`, `/api/audit-logs/`, `/api/security-alerts/`, health, Docker healthchecks وstructured JSON logs. LoginAuditLog emits success/failure/lockout and related auth events to the `security` logger for SIEM collection. ELK optional in `docker-compose.monitoring.yml` with Filebeat/Logstash/Elasticsearch/Kibana. Kibana NDJSON files are saved searches, while immediate application alerts are persisted in SecurityAlert; scheduled external Kibana alerts require a configured connector and query rules. Filebeat reads Docker stdout only, not local host-run Django/Vite processes.
 
 ## القسم السابع: الحوادث والصيانة
 

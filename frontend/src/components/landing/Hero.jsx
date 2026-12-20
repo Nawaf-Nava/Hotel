@@ -1,3 +1,4 @@
+import { getMediaUrl } from '../../services/apiConfig.js';
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -1223,7 +1224,7 @@ const Hero = ({ initialCollapsed = false, initialParams = {}, hideBottomNav = fa
                   src={user?.profile_picture ? (
                     user.profile_picture.startsWith('http')
                       ? user.profile_picture
-                      : `http://localhost:8000${user.profile_picture}`
+                      : getMediaUrl(user.profile_picture)
                   ) : undefined}
                 >
                   {user ? (user.first_name?.[0] || user.username[0]).toUpperCase() : null}

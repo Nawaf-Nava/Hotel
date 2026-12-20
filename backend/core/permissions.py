@@ -5,6 +5,20 @@ Shared role-based access control helpers and DRF permission classes.
 from rest_framework import permissions
 
 
+class IsAuthenticatedOrScopedOAuth(permissions.BasePermission):
+    """Preserve JWT access and require method scopes on OAuth access tokens."""
+
+    def has_permission(self, request, view):
+        if not is_authenticated(request.user):
+            return False
+        if not hasattr(request.auth, 'scope'):
+            return True
+
+        from oauth2_provider.contrib.rest_framework import TokenHasReadWriteScope
+
+        return TokenHasReadWriteScope().has_permission(request, view)
+
+
 STAFF_ROLES = {'staff', 'manager', 'admin'}
 
 

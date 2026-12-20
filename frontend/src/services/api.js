@@ -1,6 +1,6 @@
 import axios from 'axios';
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+import { API_BASE_URL } from './apiConfig';
+import { clearAccessToken, getAccessToken, refreshAccessToken, setAccessToken } from './tokenStore';
 
 // Create axios instance with default config for hotels API
 const api = axios.create({
@@ -8,6 +8,7 @@ const api = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
+  withCredentials: true,
 });
 
 // Create axios instance for bookings API
@@ -16,11 +17,12 @@ const bookingsApi = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
+  withCredentials: true,
 });
 
 // Request interceptor to add auth token
 const addAuthToken = (config) => {
-  const token = localStorage.getItem('access_token');
+  const token = getAccessToken();
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -31,33 +33,20 @@ const addAuthToken = (config) => {
 const handleTokenRefresh = async (error) => {
   const originalRequest = error.config;
 
-  if (error.response?.status === 401 && !originalRequest._retry) {
+  if (error.response?.status === 401 && !originalRequest._retry && originalRequest.headers?.Authorization) {
     originalRequest._retry = true;
 
     try {
-      const refreshToken = localStorage.getItem('refresh_token');
-
-      if (!refreshToken) {
-        throw new Error('No refresh token available');
-      }
-
-      const response = await axios.post(`${API_BASE_URL}/api/auth/token/refresh/`, {
-        refresh: refreshToken,
-      });
-
-      const { access, refresh: rotatedRefresh } = response.data;
-      localStorage.setItem('access_token', access);
-      // Server rotates refresh tokens; persist the new one when provided.
-      if (rotatedRefresh) {
-        localStorage.setItem('refresh_token', rotatedRefresh);
-      }
+      const response = await refreshAccessToken(() => axios.post(
+        `${API_BASE_URL}/auth/token/refresh/`, {}, { withCredentials: true },
+      ));
+      const { access } = response.data;
+      setAccessToken(access);
       originalRequest.headers.Authorization = `Bearer ${access}`;
 
       return axios(originalRequest);
     } catch (refreshError) {
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('refresh_token');
-      localStorage.removeItem('user');
+      clearAccessToken();
       // Notify the auth context so in-memory state is cleared as well.
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('auth:logout'));

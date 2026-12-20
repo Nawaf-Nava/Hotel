@@ -4,6 +4,7 @@ stages:
   - test
   - dependency
   - build
+  - container_scan
   - dast
   - deploy
 
@@ -54,6 +55,7 @@ unit-tests:
     POSTGRES_USER: postgres
     POSTGRES_PASSWORD: ci_only_password
     DB_ENGINE: django.db.backends.postgresql
+    DB_ENGINE: django.db.backends.postgresql
     RDS_DB_NAME: hms_test
     RDS_USERNAME: postgres
     RDS_PASSWORD: ci_only_password
@@ -78,7 +80,7 @@ build-images:
   variables:
     DOCKER_TLS_CERTDIR: ""
   before_script:
-    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+    - echo "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" --password-stdin
   script:
     - docker build -f Dockerfile.backend -t "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHA" .
     - docker build -f frontend/Dockerfile.frontend -t "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA" ./frontend
@@ -91,20 +93,53 @@ zap-baseline:
   stage: dast
   image: ghcr.io/zaproxy/zaproxy:stable
   script:
-    - zap-baseline.py -t http://host.docker.internal:8000/health/ -r zap-report.html -I
+    - test -n "$DAST_TARGET_URL"
+    - zap-baseline.py -t "$DAST_TARGET_URL" -r zap-report.html -I
   artifacts:
     when: always
     paths:
       - zap-report.html
+  rules:
+    - if: '$DAST_TARGET_URL && ($CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "staging")'
 
 deploy-production:
   stage: deploy
-  image: alpine:3.20
+  image: bitnami/kubectl:1.31
   before_script:
-    - apk add --no-cache curl
+    - test -n "$KUBE_CONFIG_B64"
+    - mkdir -p "$HOME/.kube"
+    - echo "$KUBE_CONFIG_B64" | base64 -d > "$HOME/.kube/config"
+    - chmod 600 "$HOME/.kube/config"
   script:
-    - echo "Manual production deployment placeholder"
-    - echo "Apply immutable images to the approved Kubernetes/Docker environment"
+    - kubectl apply -f k8s/namespace.yaml
+    - kubectl apply -f k8s/configmap.yaml -f k8s/services.yaml -f k8s/network-policies.yaml -f k8s/backend-deployment.yaml -f k8s/frontend-deployment.yaml -f k8s/ingress.example.yaml
+    - kubectl set image deployment/hms-backend backend="$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHA" -n hms
+    - kubectl set image deployment/hms-frontend frontend="$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA" -n hms
+    - kubectl rollout status deployment/hms-backend -n hms --timeout=180s
+    - kubectl rollout status deployment/hms-frontend -n hms --timeout=180s
   environment:
     name: production
-  when: manual
+    deployment_tier: production
+  resource_group: production
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+      allow_failure: false
+
+container-scan:
+  stage: container_scan
+  image:
+    name: aquasec/trivy:0.58.1
+    entrypoint: [""]
+  needs: [build-images]
+  script:
+    - trivy image --username "$CI_REGISTRY_USER" --password "$CI_REGISTRY_PASSWORD" --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --format json --output trivy-backend.json "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHA" || backend_status=$?
+    - trivy image --username "$CI_REGISTRY_USER" --password "$CI_REGISTRY_PASSWORD" --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --format json --output trivy-frontend.json "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHA" || frontend_status=$?
+    - test "${backend_status:-0}" -eq 0 -a "${frontend_status:-0}" -eq 0
+  artifacts:
+    when: always
+    paths:
+      - trivy-backend.json
+      - trivy-frontend.json
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "staging"'

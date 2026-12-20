@@ -23,7 +23,6 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.http import JsonResponse
 from authentication import views as auth_views
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 
@@ -34,6 +33,7 @@ def health_check(request):
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('o/', include('oauth2_provider.urls', namespace='oauth2_provider')),
     path('health/', health_check, name='health-check'),
 
     # Dashboard
@@ -45,10 +45,6 @@ urlpatterns = [
     # Built-in Django auth template views (for admin/password reset)
     # Moved to different path to avoid conflicts with API endpoints
     path('accounts/', include('django.contrib.auth.urls')),
-
-    # JWT endpoints
-    path('api/auth/token/', TokenObtainPairView.as_view(), name='token_obtain_pair'),
-    path('api/auth/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
 
     # Bookings API
     path('api/', include('bookings.urls')),

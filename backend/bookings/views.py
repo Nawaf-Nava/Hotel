@@ -557,6 +557,73 @@ class BookingViewSet(viewsets.ModelViewSet):
                     status=status.HTTP_400_BAD_REQUEST
                 )
 
+            # A completed check-out must not leave an unpaid balance. Include
+            # charges submitted in this request and reconcile against the
+            # latest active invoice when one exists.
+            from payments.models import Invoice, Payment
+            invoice = Invoice.objects.select_for_update().filter(
+                booking=booking
+            ).exclude(status='cancelled').order_by('-created_at', '-id').first()
+            invoice_line = (
+                invoice.items.filter(
+                    item_type='other',
+                    description='Additional checkout charges',
+                ).first()
+                if invoice else None
+            )
+            previous_invoice_charge = (
+                Decimal(invoice_line.total_price) if invoice_line else Decimal('0.00')
+            )
+            if invoice:
+                checkout_total = max(
+                    Decimal('0.00'),
+                    Decimal(invoice.total_amount)
+                    + additional_charges - previous_invoice_charge,
+                )
+            else:
+                checkout_total = max(
+                    Decimal('0.00'),
+                    Decimal(booking.amount_due)
+                    - Decimal(booking.additional_charges or '0.00')
+                    + additional_charges,
+                )
+            paid_total = sum(
+                (
+                    Decimal(payment.amount) - Decimal(payment.refund_amount or '0.00')
+                    for payment in Payment.objects.select_for_update().filter(
+                        booking=booking,
+                        status__in=['completed', 'partially_refunded'],
+                    )
+                ),
+                Decimal('0.00'),
+            )
+            if paid_total < checkout_total:
+                from core.alerts import raise_security_alert
+                raise_security_alert(
+                    title='Check-out blocked by unpaid balance',
+                    message=(
+                        f'Booking {booking.booking_reference} has an outstanding '
+                        f'balance of {checkout_total - paid_total}.'
+                    ),
+                    category='payment',
+                    severity='warning',
+                    hotel=booking.hotel,
+                    source='booking.check_out',
+                    metadata={
+                        'booking_id': booking.pk,
+                        'balance_due': str(checkout_total - paid_total),
+                    },
+                    related_user=booking.user,
+                    actor=request.user,
+                    request=request,
+                )
+                return Response({
+                    'payment': 'Check-out is blocked until all booking charges are paid.',
+                    'amount_due': str(checkout_total),
+                    'amount_paid': str(paid_total),
+                    'balance_due': str(checkout_total - paid_total),
+                }, status=status.HTTP_409_CONFLICT)
+
             booking.status = 'checked_out'
             booking.checked_out_at = timezone.now()
             booking.checked_out_by = request.user
@@ -576,10 +643,7 @@ class BookingViewSet(viewsets.ModelViewSet):
 
             # If the invoice was already issued before check-out, reconcile its
             # additional checkout charge now instead of leaving a stale total.
-            from payments.models import Invoice, InvoiceItem, sync_booking_payment_status
-            invoice = Invoice.objects.select_for_update().filter(
-                booking=booking
-            ).exclude(status='cancelled').order_by('-created_at', '-id').first()
+            from payments.models import InvoiceItem, sync_booking_payment_status
             invoice_adjusted = False
             if invoice:
                 line = invoice.items.filter(

@@ -5,7 +5,7 @@
 ## التقنية
 - **Backend:** Python, Django 5.2, Django REST Framework, SimpleJWT.
 - **Frontend:** React 19, Vite 7, Material UI.
-- **Data & jobs:** PostgreSQL, Redis, Celery, Celery Beat.
+- **Data & jobs:** MySQL, Redis, Celery, Celery Beat.
 - **Security:** RBAC وعزل الفنادق، Argon2، JWT rotation/blacklist، 2FA، تشفير الحقول الحساسة، Audit Logs، throttling.
 - **Deployment:** تشغيل تطويري مباشر على Linux دون Docker، إضافة إلى Docker Compose لبيئة النشر والإنتاج.
 
@@ -18,23 +18,23 @@
 
 ## التشغيل المحلي المباشر على Linux (دون تشغيل التطبيق داخل Docker)
 
-هذا هو مسار التطوير والعرض المحلي. شغّل PostgreSQL وRedis كخدمتين مثبتتين على النظام، ثم شغّل Django وVite كعمليتين محليتين.
+هذا هو مسار التطوير والعرض المحلي. شغّل MySQL وRedis كخدمتين مثبتتين على النظام، ثم شغّل Django وVite كعمليتين محليتين.
 
 ### 1. المتطلبات
 - Python 3.12 أو إصدار متوافق مع متطلبات المشروع.
 - Node.js 20 وnpm.
-- PostgreSQL 15 أو أحدث.
+- MySQL 8 أو أحدث.
 - Redis 7 أو أحدث.
 
-### 2. تشغيل PostgreSQL وRedis
+### 2. تشغيل MySQL وRedis
 تأكد من أن الخدمتين تعملان محلياً، وأن قاعدة البيانات والمستخدم موجودان. مثال على Ubuntu/Linux Mint بعد تثبيت الحزم:
 
 ```bash
-sudo systemctl enable --now postgresql
+sudo systemctl enable --now mysql
 sudo systemctl enable --now redis-server
 ```
 
-أنشئ قاعدة بيانات ومستخدماً مخصصين للمشروع من PostgreSQL، ولا تستخدم بيانات اعتماد افتراضية في بيئة مشتركة.
+أنشئ قاعدة بيانات ومستخدماً مخصصين للمشروع في MySQL، واسمح للمستخدم بالاتصال من `127.0.0.1`.
 
 ### 3. إعداد Backend
 
@@ -52,26 +52,26 @@ pip install -r requirements.txt
 DEBUG=True
 SECRET_KEY=ضع_قيمة_عشوائية_محلية_طويلة
 ALLOWED_HOSTS=localhost,127.0.0.1
-DB_ENGINE=django.db.backends.postgresql
+DB_ENGINE=django.db.backends.mysql
 RDS_DB_NAME=hotel_management_system
 RDS_USERNAME=hms_user
 RDS_PASSWORD=كلمة_مرور_قاعدة_البيانات
 RDS_HOST=127.0.0.1
-RDS_PORT=5432
+RDS_PORT=3306
 REDIS_URL=redis://127.0.0.1:6379/1
 CELERY_BROKER_URL=redis://127.0.0.1:6379/0
 CELERY_RESULT_BACKEND=redis://127.0.0.1:6379/0
 CORS_ALLOWED_ORIGINS=http://localhost:5173
 CSRF_TRUSTED_ORIGINS=http://localhost:5173
 FRONTEND_URL=http://localhost:5173
-FIELD_ENCRYPTION_KEY=ضع_مفتاح_Fernet_مولداً_محلياً
+FIELD_ENCRYPTION_KEY=ضع_مفتاحاً_عشوائياً_بطول_32_بايت_بصيغة_Base64_URL
 ```
 
 ولّد القيم السرية محلياً ولا تضعها في Git:
 
 ```bash
 python -c "import secrets; print(secrets.token_urlsafe(50))"
-python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+python -c "import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
 ```
 
 ثم نفّذ:
@@ -82,6 +82,10 @@ python manage.py check
 python manage.py createsuperuser
 python manage.py runserver 127.0.0.1:8000
 ```
+
+يتوفر OAuth 2.0 على `/o/` (Authorization Code مع PKCE وClient Credentials). أنشئ OAuth Application من Django Admin قبل ربط عميل خارجي؛ لا تستخدم redirect URI عام أو wildcard.
+
+توثيق إعداد الإنتاج وCI وKubernetes ومتطلبات السحابة موجود في [PHASE5_SECURE_DEPLOYMENT.md](project-documentation/PHASE5_SECURE_DEPLOYMENT.md). وجود قوالب النشر لا يعني أن المشروع منشور على AWS أو Azure أو GCP.
 
 اترك نافذة Backend مفتوحة.
 
@@ -139,7 +143,7 @@ npm run lint
 npm run build
 ```
 
-> SQLite وذاكرة LocMem متاحان لبعض تجارب التطوير فقط عند ضبط إعداداتهما صراحةً. استخدم PostgreSQL وRedis للتحقق الأقرب إلى بيئة التشغيل المتكاملة.
+> SQLite وذاكرة LocMem متاحان لبعض تجارب التطوير فقط عند ضبط إعداداتهما صراحةً. يستخدم التشغيل المحلي MySQL وRedis المثبتين على الجهاز.
 
 ## Docker Compose وبيئة الإنتاج
 

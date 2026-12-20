@@ -27,7 +27,7 @@ Last updated: 2026-12-16
 | Threat | Mitigation | Validation / Status |
 |--------|-----------|---------------------|
 | Credential stuffing / brute force on login | Account lockout 5 attempts/15 min (cache + DB), generic error messages, audit of failed attempts, global rate throttling. | `authentication/tests.py` lockout/failure tests. Scoped auth throttle attachment is a planned hardening item. |
-| Stolen JWT replay | Short access lifetime (15 min), refresh rotation + blacklist on logout, HTTPS-only transport in production (HSTS/secure cookies). Tokens stored in browser localStorage by current SPA (documented limitation; HttpOnly cookie migration is future hardening). | JWT refresh/logout tests. |
+| Stolen JWT replay | Short access lifetime (15 min), refresh rotation + blacklist on logout, HTTPS-only transport in production (HSTS/secure cookies). The SPA keeps the access token in memory; the refresh token is an HttpOnly cookie. | JWT refresh/logout flow; browser storage implementation. |
 | Bypass MFA | 2FA temp token single-use, attempt-limited, TTL-bounded; account active/lock/email-verified checks repeated at verify; secrets encrypted; backup codes hashed. | `authentication/tests.py` 2FA tests. |
 | Impersonation via weak password | Argon2id hashing, complexity validator + common/numeric/similarity checks. | Password validator tests/config. |
 
@@ -90,7 +90,7 @@ Last updated: 2026-12-16
 
 ## 4. Residual Risks
 
-- Local storage JWT storage is vulnerable if XSS occurs despite CSP/React escaping; migrating to HttpOnly secure cookies with CSRF tokens is recommended.
+- The access token remains readable by JavaScript in memory and can be exposed by a successful XSS; the refresh token is HttpOnly. Cookie/CSRF and proxy-origin settings need verification in the production deployment.
 - No database-level audit immutability trigger; DB admin compromise could alter audit rows.
 - No real payment gateway; local saved-card tokens are not PSP-grade references.
 - No WAF/mTLS between edge/backend; internal Docker network is the primary segmentation boundary.

@@ -8,7 +8,7 @@
 | نطاق النموذج | React SPA، Django REST، PostgreSQL، Redis، Celery، Docker، Nginx، الدفع Hosted Checkout، البريد، والأقفال الذكية |
 | منهجية التهديدات | STRIDE + Microsoft Threat Modeling methodology |
 | سجل التهديدات | `PHASE2_STRIDE_THREAT_REGISTER.csv` |
-| التقرير HTML/PDF | `PHASE2_SECURE_DESIGN_THREAT_MODEL.html` / `.pdf` |
+| نسخ العرض HTML/PDF | `PHASE2_SECURE_DESIGN_THREAT_MODEL.html` / `.pdf` (ليستا تصديراً من Microsoft Threat Modeling Tool) |
 
 ## 1. مخطط البنية الكلية — High-Level Architecture
 
@@ -64,7 +64,7 @@ flowchart LR
 
 | الطبقة | المكونات | المسؤولية الأمنية |
 |--------|----------|-------------------|
-| Presentation | React، Axios، Frontend nginx، صفحات الأدوار | CSP، escaping افتراضي، عدم افتراض نجاح العميل، تخزين JWT بالحد الأدنى مع توصية HttpOnly cookie |
+| Presentation | React، Axios، Frontend nginx، صفحات الأدوار | CSP، escaping افتراضي، عدم افتراض نجاح العميل؛ access JWT في الذاكرة وrefresh token في HttpOnly cookie |
 | Business Logic | Django views، serializers، services، permissions | التحقق والتفويض والحسابات والآلات المالية والحالات على الخادم |
 | Data Access | Django ORM، PostgreSQL، Redis | الاستعلامات المفلترة، transactions، row locks، تشفير الحقول، منع SQL injection |
 | Security Services | JWT، 2FA، AuditLog، SecurityAlert، rate limits | المصادقة، غير قابلية الإنكار، الكشف والتنبيه |
@@ -92,9 +92,9 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Guest[نزيل] -->|PII - بيانات دخول - حجز| Edge[Edge nginx]
-    Staff[موظف/مدير/أدمن] -->|اعتماديات - حجز - مالي| Edge
-    Edge -->|TLS داخلي محمي| API[Django REST API]
+    Guest[نزيل] -->|بيانات دخول - PII - حجز عبر TLS| Edge[Edge nginx - TLS termination]
+    Staff[موظف/مدير/أدمن] -->|اعتماديات - حجز - مالي عبر TLS| Edge
+    Edge -->|Proxy داخل edge network؛ TLS داخلي غير مضمون تلقائياً| API[Django REST API]
 
     API -->|مصادقة و2FA| Auth[Authentication]
     Auth -->|كلمة مرور هاش| DB[(PostgreSQL)]
@@ -115,15 +115,19 @@ flowchart LR
 
     API -->|Audit event| Audit[(AuditLog - PostgreSQL)]
     API -->|JSON security logs| Logger[stdout/SIEM]
+
+    Enc[EncryptedField: تشفير Fernet قبل ORM] -. field write .-> DB
+    DB -. field read .-> Dec[EncryptedField: فك Fernet بعد ORM read]
+    Password[كلمة المرور: تحقق ثم Argon2id hash فقط] -. one-way .-> DB
 ```
 
 ### 2.1 تدفق البيانات الحساسة ونقاط الحماية
 
 | التدفق | البيانات | التشفير/الحماية | التحقق والمصادقة | موضع المعالجة |
 |--------|----------|-----------------|------------------|---------------|
-| المتصفح ← Edge | بيانات تسجيل الدخول، PII، حجوزات، طلبات | TLS 1.2/1.3؛ HSTS | JWT أو جلسة مصادقة؛ CSRF حيث يطبق | Edge ثم Django |
-| Django ← PostgreSQL | PII، كلمات مرور، أسرار 2FA، مالي، تدقيق | Fernet للحقول الحساسة؛ TLS شبكي مع اعتماد التشغيل | ORM؛ صلاحية DB منفصلة؛ منع SQL injection | خدمة البيانات الداخلية |
-| Django ← Redis | محاولات دخول، blacklist، كاش وقفل | شبكة داخلية؛ كلمات مرور Redis في الإنتاج | ACL/قاعدة بيانات منفصلة؛ لا تطبق الرسائل السرية | Celery/Cache |
+| المتصفح → Edge → Django | بيانات الدخول وPII والحجوزات | TLS ينتهي عند Edge؛ حماية النقل بين Edge وBackend تعتمد على إعداد الشبكة الداخلية ولا يُفترض أنها TLS | access JWT في الذاكرة؛ refresh في HttpOnly cookie؛ صلاحيات API وCSRF حسب endpoint | Edge ثم Django |
+| Django ↔ PostgreSQL | PII محددة، كلمات مرور، سر 2FA، بيانات مالية وتدقيق | `EncryptedCharField`/`EncryptedTextField` تستخدم Fernet (AES-128-CBC مع HMAC) لحقول مختارة قبل التخزين وبعد القراءة؛ كلمات المرور Argon2id one-way؛ TLS إلى DB غير مفروض افتراضياً | ORM وقيود قاعدة البيانات وصلاحيات التطبيق | Django ORM وPostgreSQL |
+| Django ↔ Redis | محاولات دخول، blacklist، كاش وقفل | عزل شبكة Docker؛ تشفير النقل/ACL يتطلب إعداداً تشغيلياً منفصلاً | إعدادات Redis والنطاقات الداخلية | Cache/Celery |
 | Django → Stripe | مرجع الدفع والمبلغ والعملة والـ URLs | HTTPS؛ Secret خارج الكود؛ Hosted Checkout | التوقيع، Idempotency، HMAC Webhook، نافذة 300s | مزوّد خارجي |
 | Stripe → Django | حالة دفع ومرجع وevent ID | HTTPS وتحقق التوقيع على raw body | `GatewayEvent` لمنع التكرار؛ التحقق من المبلغ والمرجع | Webhook Django |
 | Django → SMTP | البريد والتحقق وإعادة تعيين | TLS SMTP؛ المفاتيح خارج الكود | بريد مؤكد وسجل تدقيق | مزوّد بريد خارجي |
@@ -156,6 +160,8 @@ flowchart TB
     Internet -->|منع الاتصال المباشر| DB
     Internet -->|منع الاتصال المباشر| Redis
 ```
+
+> Firewall/Cloud Load Balancer في الرسم حد معماري مقترح لدى مستضيف الإنتاج؛ Docker Compose لا ينشئ جداراً نارياً خارجياً أو WAF. Compose يعزل PostgreSQL وRedis في شبكة داخلية، ويعرض Nginx على 80/443 في إعداد الإنتاج.
 
 ### 3.1 قواعد Firewall المقترحة
 
@@ -195,11 +201,11 @@ flowchart TB
 
 | النوع | الوصف | التأثير | استراتيجية التخفيف | التحقق المخطط/الدليل |
 |-------|-------|---------|---------------------|----------------------|
-| Spoofing | انتحال هوية نزيل أو موظف للوصول للحسابات | بيانات شخصية، عمليات مالية، وصول غرفة | MFA، JWT قصير، تدوير refresh وإبطال logout، قفل حساب، Argon2، تحقق بريد | 2FA وlogin lockout tests |
-| Tampering | تعديل أسعار الخدمات أو الفواتير أو الدفع | خسائر مالية، بيانات خاطئة، نزاع قانوني | server-side pricing، read-only fields، serializers، ORM، معاملات ذرية، checksums/timestamps، توقيع Webhook | payment/restaurant/promo code tests |
+| Spoofing | انتحال هوية نزيل أو موظف للوصول للحسابات | بيانات شخصية، عمليات مالية، وصول غرفة | MFA للأدوار المميزة، JWT قصير، تدوير refresh وإبطال logout، قفل حساب، Argon2id، تحقق بريد؛ لا توجد مصادقة بيومترية | 2FA وlogin lockout tests |
+| Tampering | تعديل أسعار الخدمات أو الفواتير أو الدفع | خسائر مالية، بيانات خاطئة، نزاع قانوني | server-side pricing، read-only fields، serializers، ORM، معاملات ذرية، توقيع Webhook؛ التوقيع لا يغطي كل السجلات ولا توجد checksums شاملة | payment/restaurant/promo code tests |
 | Repudiation | إنكار موظف تنفيذ استرداد أو إلغاء أو تغيير وردية | فقدان ثقة وأدلة وتعرض قانوني | AuditLog actor/IP/hotel/target، LoginAuditLog، JSON logs، منع تعديل واجهة التدقيق، SIEM/time sync | audit/alert tests وAPI read-only |
-| Information Disclosure | تسريب بيانات بطاقات أو PII أو أسرار أو رمز غرفة | مخالفة PCI/GDPR، غرامات، ضرر سمعة | عدم تخزين PAN/CVV، TLS 1.3، Fernet، masking، أقل صلاحية، CSP، أخطاء عامة، مفاتيح خارج المستودع | stripe/card/IDOR/serializer tests |
-| Denial of Service | إغراق الحجز أو المصادقة أو Webhook أو PostgreSQL | توقف الخدمة وخسائر وحجوزات وهمية | Nginx throttling، DRF throttles، lockout، CAPTCHA/WAF مستهدف، load balancing، request limits، healthchecks | abuse tests، load test follow-up |
+| Information Disclosure | تسريب بيانات بطاقات أو PII أو أسرار أو رمز غرفة | مخالفة PCI/GDPR، غرامات، ضرر سمعة | عدم تخزين PAN/CVV، TLS عند الحافة، Fernet لحقول مختارة (AES-128-CBC مع HMAC)، masking، أقل صلاحية، CSP، أخطاء عامة، مفاتيح خارج المستودع؛ لا يوجد تشفير شامل AES-256 مثبت | stripe/card/IDOR/serializer tests |
+| Denial of Service | إغراق الحجز أو المصادقة أو Webhook أو PostgreSQL | توقف الخدمة وخسائر وحجوزات وهمية | Nginx وDRF throttling، lockout، حدود الطلب/الرفع وhealthchecks؛ CAPTCHA وWAF وload balancing ليست مفعّلة ضمن الإعداد الحالي | abuse tests، load test follow-up |
 | Elevation of Privilege | موظف استقبال يصل صلاحية مدير/أدمن أو فندق آخر | اختراق شامل وعمليات مالية إدارية | RBAC، least privilege، HasModuleRole، can_manage_hotel، serializer write restrictions، فصل مهام، اختبار cross-hotel | cross-hotel/role tests |
 
 التفاصيل الكاملة لكل سيناريو موجودة في `PHASE2_STRIDE_THREAT_REGISTER.csv`.
@@ -225,7 +231,7 @@ flowchart TB
 5. استخدم **Reports → Export to PDF** واحفظه باسم `PHASE2_MICROSOFT_THREAT_MODEL_REPORT.pdf` في مجلد الوثائق.
 6. أرفق التقرير الرقمي المصدر إن توفرت اللاحقة `.tm7` أو `.tb7` مع التقرير المصدّر.
 
-> لأن بيئة التشغيل الحالية Linux، لم يتم إنشاء ملف Microsoft `.tm7`، لكن سجل CSV ونموذج الرسوم والسرد يوفر بيانات دخول كاملة ومتوافقة للاستيراد اليدوي أو التحويل.
+> ملف Microsoft Threat Modeling Tool بصيغة `.tm7`/`.tb7` وتقرير PDF المُصدّر من الأداة غير موجودين في المستودع. ملف CSV والرسوم هنا مدخلات مرجعية لإعادة بناء النموذج، وليسا بديلاً عن ملف الأداة أو تقريرها. إنشاؤهما يتطلب تشغيل الأداة في Windows.
 
 ## 6. أنماط التصميم الآمن
 
@@ -233,7 +239,7 @@ flowchart TB
 |---------|------------------|-----------------|---------------|
 | Proxy | `nginx/nginx.conf` وfrontend nginx | proxy وصول موحد، TLS termination، security headers، rate limiting، حماية المنافذ | Compose/nginx config review |
 | Factory | `backend/restaurants/services.py` — `OrderFactory` | إنشاء كائنات طلبات مختلفة بقيم status وhotel وguest آمنة موحدة قبل الحفظ | `restaurants/tests.py` |
-| Singleton | Django settings/app registry/module-level service coordination | لا قسر لفئة Singleton عالمية؛ استخدام Django Lazy settings وmodles registry لكائنات مشتركة آمنة لتجنب اتصالات قاعدة بيانات متكررة وغير مراقبة | Django startup/settings review |
+| Singleton | غير مطبق كـ GoF Singleton | لا يُفرض نمط Singleton على اتصالات قاعدة البيانات؛ Django يدير اتصالات ORM وفق lifecycle وإعداداته. Singleton مخصص قد يشارك اتصالاً أو حالة مستخدم بشكل غير آمن | Django database connection lifecycle |
 | Adapter | `backend/payments/gateways.py` و`backend/payments/providers/stripe_gateway.py` | عقد موحد لمزود الدفع؛ HMAC، HTTPS، idempotency، منع PAN/CVV؛ منع تحميل فئة مزود من مدخلات العميل | `payments/test_stripe_gateway.py` و`payments/tests.py` |
 | Adapter | `backend/room_access/providers.py` | فصل مزود القفل الفيزيائي عن المنطق التجاري؛ مزوّد افتراضي محلي وآلية تحقق موحدة | `room_access/tests.py` |
 
@@ -241,7 +247,7 @@ flowchart TB
 
 - Proxy لا يثق في headers العميل؛ TLS وForwarded headers تقيّدها إعدادات المشغل.
 - Factory لا يقبل `order_type` غير معرف ولا يسمح للعميل بتغذية أسعار أو مالك كائن؛ القيم المالية تعاد من DB.
-- Singleton لا يستخدم state قابل للتبديل عبر الطلب؛ اتصالات DB تنشأ عبر ORM/Pool ولا تخزن بيانات مستخدم.
+- Singleton ليس نمطاً مناسباً لإدارة اتصال قاعدة البيانات هنا؛ يترك عمر الاتصال وإدارته لـ Django لتفادي مشاركة اتصال أو حالة بين الطلبات.
 - Adapter يتحقق من مزود مسجل server-side، ولا يسمح باختيار مزود/فئة Python عبر API، ويرفض الأخطاء الحساسة ويرجع خطأ عامة.
 
 ## 7. حالة التنفيذ مقابل المتبقي
@@ -250,7 +256,7 @@ flowchart TB
 |--------|--------|----------|
 | المخططات المعمارية والDFD والشبكة | منفذ توثيقياً | الرسوم Mermaid قابلة للتصدير كصور أو PDF |
 | STRIDE على الأنظمة الفرعية | منفذ توثيقياً | سجل CSV وجدول تفصيلي متاحان |
-| Microsoft Threat Modeling Tool | دليل تشغيل موثق؛ ملف رقمي منفذ خارج Linux | يتطلب Windows/Ops للمشروع الرقمي المصدّر |
+| Microsoft Threat Modeling Tool | غير مكتمل | توجد إرشادات وسجل CSV ورسوم Mermaid؛ لا يوجد ملف `.tm7`/`.tb7` أو PDF مثبت أنه صادر من الأداة. يتطلب Windows |
 | Firewall/DMZ | جزئي تشغيلياً | قواعد Nginx/Docker موجودة؛ firewall خارجي وWAF حسب بيئة الاستضافة |
 | مبدأ Proxy | منفذ في nginx | لا يوجد dedicated API gateway/WAF خارج Docker |
 | Factory | منفذ | `OrderFactory` |
@@ -263,7 +269,7 @@ flowchart TB
 2. DFD تتبع PII والمال وJWT والأسرار وبيانات الدفع والأقفال، ويحدد التشفير والتحقق والمصادقة.
 3. مخطط الشبكة يبين Nginx، الحواف، شبكات edge/internal، قاعدة البيانات وRedis، وقواعد Firewall الوظيفية.
 4. STRIDE يغطي المصادقة، الحجوزات، المدفوعات، المطاعم، الأقفال، التدقيق وCI/CD لكل تصنيف تهديد.
-5. سجل رقمي كامل ومتاح لـ Microsoft Threat Modeling Tool يتمتع بكل التهديدات والتخفيفات.
+5. ملف نموذج Microsoft Threat Modeling Tool وتقرير PDF صادر عنه؛ هذا المتطلب غير متحقق حالياً، وملف CSV/Markdown لا يعوض عنهما.
 6. الأنماط Proxy وFactory وSingleton وAdapter موثقة في الكود أو في البنية والمخاطر المتبقية واضحة.
 
 ## 9. المراجع المرتبطة

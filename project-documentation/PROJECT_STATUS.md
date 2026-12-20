@@ -50,6 +50,7 @@ Local apps: `authentication`, `hotels`, `bookings`, `payments`, `restaurants`, `
 - `/api/security-alerts/` — staff-scoped alerts (`unacknowledged_count`, `acknowledge`); `/api/monitoring/overview/` admin monitoring snapshot.
 - `/api/audit-logs/` — admin-only read-only audit trail.
 - `/health/` — unauthenticated liveness endpoint returning only `{"status": "ok"}`.
+- `/api/auth/privacy/export/` — authenticated, throttled export of the requesting user's profile, bookings, invoices and payment summaries; secrets, card tokens, gateway payloads and staff security data are excluded. Account erasure and retention automation remain policy-dependent work.
 
 ## 4. Verification Results
 

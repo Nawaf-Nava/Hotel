@@ -1,3 +1,4 @@
+import { getMediaUrl } from '../../services/apiConfig.js';
 /**
  * Browse Rooms Page - Guest view for browsing available rooms
  * Airbnb-style design matching the landing page
@@ -53,7 +54,7 @@ const RoomTypeCard = ({ roomType, hotel, availableCount, onClick }) => {
     // Check room's assigned gallery (from RoomListSerializer)
     if (room?.gallery && room.gallery.images && room.gallery.images.length > 0) {
       return room.gallery.images.map(img =>
-        img.image?.startsWith('http') ? img.image : `http://localhost:8000${img.image}`
+        img.image?.startsWith('http') ? img.image : getMediaUrl(img.image)
       );
     }
     // Check room galleries array (alternative structure)
@@ -61,25 +62,25 @@ const RoomTypeCard = ({ roomType, hotel, availableCount, onClick }) => {
       const gallery = room.galleries[0];
       if (gallery.images && gallery.images.length > 0) {
         return gallery.images.map(img =>
-          img.image?.startsWith('http') ? img.image : `http://localhost:8000${img.image}`
+          img.image?.startsWith('http') ? img.image : getMediaUrl(img.image)
         );
       }
     }
     // Check direct image field
     if (room?.image) {
-      const imgUrl = room.image.startsWith('http') ? room.image : `http://localhost:8000${room.image}`;
+      const imgUrl = room.image.startsWith('http') ? room.image : getMediaUrl(room.image);
       return [imgUrl];
     }
     // Check images array
     if (room?.images && room.images.length > 0) {
       return room.images.map(img => {
         const url = typeof img === 'string' ? img : img.image || img.url;
-        return url?.startsWith('http') ? url : `http://localhost:8000${url}`;
+        return url?.startsWith('http') ? url : getMediaUrl(url);
       });
     }
     // Check room_type images
     if (room?.room_type?.image) {
-      const imgUrl = room.room_type.image.startsWith('http') ? room.room_type.image : `http://localhost:8000${room.room_type.image}`;
+      const imgUrl = room.room_type.image.startsWith('http') ? room.room_type.image : getMediaUrl(room.room_type.image);
       return [imgUrl];
     }
     // No fallback to hotel gallery - rooms should use their own gallery
@@ -320,7 +321,7 @@ const HotelGalleryCarousel = ({ hotel, roomTypesCount, onBack }) => {
       const gallery = hotel.galleries[0];
       if (gallery.images && gallery.images.length > 0) {
         return gallery.images.map(img =>
-          img.image?.startsWith('http') ? img.image : `http://localhost:8000${img.image}`
+          img.image?.startsWith('http') ? img.image : getMediaUrl(img.image)
         );
       }
     }

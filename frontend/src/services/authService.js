@@ -1,6 +1,6 @@
 import axios from 'axios';
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+import { API_BASE_URL } from './apiConfig';
+import { clearAccessToken, getAccessToken, refreshAccessToken, setAccessToken } from './tokenStore';
 
 // Create axios instance with default config
 const authAPI = axios.create({
@@ -8,12 +8,13 @@ const authAPI = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
+  withCredentials: true,
 });
 
 // Request interceptor to add auth token
 authAPI.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('access_token');
+    const token = getAccessToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -31,28 +32,15 @@ authAPI.interceptors.response.use(
     const originalRequest = error.config;
 
     // If error is 401 and we haven't already tried to refresh
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    if (error.response?.status === 401 && !originalRequest._retry && originalRequest.headers?.Authorization) {
       originalRequest._retry = true;
 
       try {
-        const refreshToken = localStorage.getItem('refresh_token');
-
-        if (!refreshToken) {
-          throw new Error('No refresh token available');
-        }
-
-        // Try to refresh the token
-        const response = await axios.post(`${API_BASE_URL}/auth/token/refresh/`, {
-          refresh: refreshToken,
-        });
-
-        const { access, refresh: rotatedRefresh } = response.data;
-
-        // Update token in localStorage; persist rotated refresh token too
-        localStorage.setItem('access_token', access);
-        if (rotatedRefresh) {
-          localStorage.setItem('refresh_token', rotatedRefresh);
-        }
+        const response = await refreshAccessToken(() => axios.post(
+          `${API_BASE_URL}/auth/token/refresh/`, {}, { withCredentials: true },
+        ));
+        const { access } = response.data;
+        setAccessToken(access);
 
         // Update the failed request with new token
         originalRequest.headers.Authorization = `Bearer ${access}`;
@@ -61,9 +49,7 @@ authAPI.interceptors.response.use(
         return authAPI(originalRequest);
       } catch (refreshError) {
         // Refresh failed, clear tokens
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('refresh_token');
-        localStorage.removeItem('user');
+        clearAccessToken();
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('auth:logout'));
         }
@@ -113,22 +99,14 @@ const authService = {
         password,
       });
 
-      const { access, refresh, user } = response.data;
+      const { access } = response.data;
 
-      // Store tokens and user data
-      localStorage.setItem('access_token', access);
-      localStorage.setItem('refresh_token', refresh);
-
-      if (user) {
-        localStorage.setItem('user', JSON.stringify(user));
-      }
+      setAccessToken(access);
 
       return { success: true, data: response.data };
     } catch (error) {
       // Clear any existing tokens on failed login
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('refresh_token');
-      localStorage.removeItem('user');
+      clearAccessToken();
 
       // Extract error details from response
       const errorData = error.response?.data || {};
@@ -156,13 +134,7 @@ const authService = {
    */
   logout: async () => {
     try {
-      const refreshToken = localStorage.getItem('refresh_token');
-
-      if (refreshToken) {
-        await authAPI.post('/logout/', {
-          refresh: refreshToken,
-        });
-      }
+      await authAPI.post('/logout/', {});
 
       return { success: true };
     } catch (error) {
@@ -171,10 +143,7 @@ const authService = {
         error: error.response?.data || 'Logout failed',
       };
     } finally {
-      // Clear local storage regardless of API response
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('refresh_token');
-      localStorage.removeItem('user');
+      clearAccessToken();
     }
   },
 
@@ -184,28 +153,17 @@ const authService = {
    */
   refreshToken: async () => {
     try {
-      const refresh = localStorage.getItem('refresh_token');
+      const response = await refreshAccessToken(() => axios.post(
+        `${API_BASE_URL}/auth/token/refresh/`, {}, { withCredentials: true },
+      ));
 
-      if (!refresh) {
-        throw new Error('No refresh token available');
-      }
-
-      const response = await axios.post(`${API_BASE_URL}/auth/token/refresh/`, {
-        refresh,
-      });
-
-      const { access, refresh: rotatedRefresh } = response.data;
-      localStorage.setItem('access_token', access);
-      if (rotatedRefresh) {
-        localStorage.setItem('refresh_token', rotatedRefresh);
-      }
+      const { access } = response.data;
+      setAccessToken(access);
 
       return { success: true, token: access };
     } catch (error) {
       // Clear tokens on refresh failure
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('refresh_token');
-      localStorage.removeItem('user');
+      clearAccessToken();
 
       return {
         success: false,
@@ -221,9 +179,6 @@ const authService = {
   getProfile: async () => {
     try {
       const response = await authAPI.get('/profile/');
-
-      // Update stored user data
-      localStorage.setItem('user', JSON.stringify(response.data));
 
       return { success: true, data: response.data };
     } catch (error) {
@@ -248,9 +203,6 @@ const authService = {
       } : {};
 
       const response = await authAPI.put('/profile/', userData, config);
-
-      // Update stored user data
-      localStorage.setItem('user', JSON.stringify(response.data));
 
       return { success: true, data: response.data };
     } catch (error) {
@@ -287,21 +239,8 @@ const authService = {
    * @returns {boolean} Authentication status
    */
   isAuthenticated: () => {
-    const token = localStorage.getItem('access_token');
+    const token = getAccessToken();
     return !!token;
-  },
-
-  /**
-   * Get current user from localStorage
-   * @returns {Object|null} User object or null
-   */
-  getCurrentUser: () => {
-    const userStr = localStorage.getItem('user');
-    try {
-      return userStr ? JSON.parse(userStr) : null;
-    } catch {
-      return null;
-    }
   },
 
   /**
@@ -309,16 +248,18 @@ const authService = {
    * @returns {string|null} Access token or null
    */
   getAccessToken: () => {
-    return localStorage.getItem('access_token');
+    return getAccessToken();
+  },
+
+  clearSession: () => {
+    clearAccessToken();
   },
 
   /**
    * Get refresh token
    * @returns {string|null} Refresh token or null
    */
-  getRefreshToken: () => {
-    return localStorage.getItem('refresh_token');
-  },
+  getRefreshToken: () => null,
 
   // ============================================
   // Two-Factor Authentication Methods
@@ -372,15 +313,9 @@ const authService = {
         method,
       });
 
-      const { access, refresh, user } = response.data;
+      const { access } = response.data;
 
-      // Store tokens and user data
-      localStorage.setItem('access_token', access);
-      localStorage.setItem('refresh_token', refresh);
-
-      if (user) {
-        localStorage.setItem('user', JSON.stringify(user));
-      }
+      setAccessToken(access);
 
       return { success: true, data: response.data };
     } catch (error) {

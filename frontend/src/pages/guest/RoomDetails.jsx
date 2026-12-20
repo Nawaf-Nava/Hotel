@@ -1,3 +1,4 @@
+import { getMediaUrl } from '../../services/apiConfig.js';
 /**
  * Room Type Details Page - View room type details and make booking
  * Books a room TYPE, not a specific room. Room assignment happens at check-in.
@@ -144,7 +145,7 @@ const RoomDetails = () => {
     // Check room's own gallery (singular - from RoomDetailSerializer)
     if (room?.gallery?.images && room.gallery.images.length > 0) {
       return room.gallery.images.map(img =>
-        img.image?.startsWith('http') ? img.image : `http://localhost:8000${img.image}`
+        img.image?.startsWith('http') ? img.image : getMediaUrl(img.image)
       );
     }
     // Check room galleries (plural - alternative structure)
@@ -152,7 +153,7 @@ const RoomDetails = () => {
       const gallery = room.galleries[0];
       if (gallery.images && gallery.images.length > 0) {
         return gallery.images.map(img =>
-          img.image?.startsWith('http') ? img.image : `http://localhost:8000${img.image}`
+          img.image?.startsWith('http') ? img.image : getMediaUrl(img.image)
         );
       }
     }

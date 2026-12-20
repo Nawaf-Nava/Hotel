@@ -64,13 +64,11 @@ export const AuthProvider = ({ children }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated]);
 
-  // Load user from localStorage on mount and verify token validity
+  // Restore the session through the HttpOnly refresh cookie on mount.
   useEffect(() => {
     const loadUser = async () => {
-      const currentUser = authService.getCurrentUser();
-      const token = authService.getAccessToken();
-
-      if (token && currentUser) {
+      const refreshed = await authService.refreshToken();
+      if (refreshed.success) {
         // Verify token is valid by attempting to fetch profile
         const result = await authService.getProfile();
 
@@ -84,14 +82,11 @@ export const AuthProvider = ({ children }) => {
           }
         } else {
           // Token is invalid or expired, clear everything (without API call to avoid redirect)
-          localStorage.removeItem('access_token');
-          localStorage.removeItem('refresh_token');
-          localStorage.removeItem('user');
+          authService.clearSession();
           setUser(null);
           setIsAuthenticated(false);
         }
       } else {
-        // No token or user data, ensure clean state
         setUser(null);
         setIsAuthenticated(false);
       }

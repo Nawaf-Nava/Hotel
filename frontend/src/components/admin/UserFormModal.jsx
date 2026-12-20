@@ -30,6 +30,7 @@ import {
   AdminPanelSettings as AdminIcon,
   SupervisorAccount as ManagerIcon,
   Person as StaffIcon,
+  PersonOutline as GuestIcon,
   Visibility,
   VisibilityOff,
   CloudUpload as UploadIcon,
@@ -93,8 +94,10 @@ const UserSchema = (isNewUser) => Yup.object().shape({
 });
 
 const ROLES = [
+  { value: 'admin', label: 'Admin', icon: AdminIcon, color: '#d32f2f', description: 'Full system administration' },
   { value: 'manager', label: 'Manager', icon: ManagerIcon, color: '#1976d2', description: 'Can manage hotel operations' },
   { value: 'staff', label: 'Staff', icon: StaffIcon, color: '#388e3c', description: 'Front desk operations' },
+  { value: 'guest', label: 'Guest', icon: GuestIcon, color: '#7b1fa2', description: 'Hotel guest account' },
 ];
 
 const UserFormModal = ({ open, handleClose, userToEdit, handleSave, forceRole = null }) => {
@@ -173,8 +176,11 @@ const UserFormModal = ({ open, handleClose, userToEdit, handleSave, forceRole = 
   };
 
   const handleSubmit = async (values) => {
+    if (loading) return;
     setLoading(true);
     setError(null);
+
+    try {
 
     // Combine country code and phone number
     const combinedPhone = values.phone_number
@@ -260,32 +266,29 @@ const UserFormModal = ({ open, handleClose, userToEdit, handleSave, forceRole = 
       // Handle Django's detailed error structure
       let detailError = 'An unexpected error occurred.';
 
-      if (result.error) {
-        // Check for specific field errors
-        if (result.error.password?.[0]) {
-          detailError = `Password: ${result.error.password[0]}`;
-        } else if (result.error.email?.[0]) {
-          detailError = result.error.email[0];
-        } else if (result.error.username?.[0]) {
-          detailError = result.error.username[0];
-        } else if (result.error.password2?.[0]) {
-          detailError = result.error.password2[0];
-        } else if (result.error.first_name?.[0]) {
-          detailError = `First name: ${result.error.first_name[0]}`;
-        } else if (result.error.last_name?.[0]) {
-          detailError = `Last name: ${result.error.last_name[0]}`;
-        } else if (result.error.phone_number?.[0]) {
-          detailError = `Phone: ${result.error.phone_number[0]}`;
-        } else if (result.error.error) {
-          detailError = result.error.error;
-        } else if (typeof result.error === 'string') {
-          detailError = result.error;
+      const formatApiError = (value, field = '') => {
+        if (typeof value === 'string') return field ? `${field}: ${value}` : value;
+        if (Array.isArray(value)) return value.map((item) => formatApiError(item, field)).filter(Boolean).join(' ');
+        if (value && typeof value === 'object') {
+          return Object.entries(value)
+            .map(([key, item]) => formatApiError(item, key === 'non_field_errors' || key === 'detail' ? '' : key))
+            .filter(Boolean)
+            .join(' ');
         }
+        return '';
+      };
+
+      if (result.error) {
+        detailError = formatApiError(result.error) || detailError;
       }
 
       setError(detailError);
     }
-    setLoading(false);
+    } catch (submitError) {
+      setError(submitError?.message || 'Could not create the account. Please try again.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const SectionHeader = ({ icon, title }) => (
@@ -795,7 +798,10 @@ const UserFormModal = ({ open, handleClose, userToEdit, handleSave, forceRole = 
                 }}
               >
                 {loading ? (
-                  <CircularProgress size={22} sx={{ color: 'white' }} />
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <CircularProgress size={18} sx={{ color: 'white' }} />
+                    {isNewUser ? 'Creating account…' : 'Saving…'}
+                  </Box>
                 ) : (
                   isNewUser ? 'Create User' : 'Save Changes'
                 )}

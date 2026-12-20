@@ -252,7 +252,7 @@ class AdminUserRegistrationSerializer(serializers.ModelSerializer):
             'assigned_hotel': {'required': False},
         }
 
-    ALLOWED_ROLES = {'staff', 'manager', 'admin'}
+    ALLOWED_ROLES = {'guest', 'staff', 'manager', 'admin'}
 
     def validate(self, attrs):
         """Validate that passwords match and role is permitted"""
@@ -264,7 +264,7 @@ class AdminUserRegistrationSerializer(serializers.ModelSerializer):
         role = attrs.get('role') or 'staff'
         if role not in self.ALLOWED_ROLES:
             raise serializers.ValidationError(
-                {"role": "Role must be one of: staff, manager, admin."}
+                {"role": "Role must be one of: guest, staff, manager, admin."}
             )
         attrs['role'] = role
 
@@ -273,6 +273,10 @@ class AdminUserRegistrationSerializer(serializers.ModelSerializer):
         if role == 'admin' and actor is not None and not actor.is_superuser:
             raise serializers.ValidationError(
                 {"role": "Only a superuser can create administrator accounts."}
+            )
+        if role == 'guest' and actor is not None and actor.role != 'admin':
+            raise serializers.ValidationError(
+                {"role": "Only administrators can create guest accounts."}
             )
         return attrs
 

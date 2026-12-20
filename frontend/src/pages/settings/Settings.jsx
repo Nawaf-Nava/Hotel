@@ -1,3 +1,4 @@
+import { getMediaUrl } from '../../services/apiConfig.js';
 /**
  * Settings Page - Account settings, notifications, and system information
  *
@@ -267,7 +268,7 @@ const Settings = () => {
         if (user.profile_picture) {
           setPreviewUrl(user.profile_picture.startsWith('http')
             ? user.profile_picture
-            : `http://localhost:8000${user.profile_picture}`
+            : getMediaUrl(user.profile_picture)
           );
         }
 

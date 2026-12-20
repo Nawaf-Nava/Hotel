@@ -1,3 +1,4 @@
+import { getMediaUrl } from '../../services/apiConfig.js';
 import React, { useState, useEffect } from 'react';
 import {
   Box,
@@ -56,6 +57,7 @@ import {
 import authService from '../../services/authService';
 import UserFormModal from '../../components/admin/UserFormModal';
 import { useNotificationContext } from '../../context/NotificationContext';
+import { useAuth } from '../../context/AuthContext';
 
 const STAFF_ROLES = ['admin', 'manager', 'staff'];
 const ROLES = ['admin', 'manager', 'staff', 'guest'];
@@ -135,6 +137,7 @@ const RoleBadge = ({ role }) => {
 
 const UserManagement = () => {
   const { addNotification } = useNotificationContext();
+  const { user: currentUser } = useAuth();
   const [users, setUsers] = useState([]);
   const [filteredUsers, setFilteredUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -250,7 +253,6 @@ const UserManagement = () => {
   };
 
   const handleStatusChange = async (userId, currentStatus) => {
-    const currentUser = authService.getCurrentUser();
     if (userId === currentUser?.id) {
       setError('You cannot deactivate your own account.');
       setTimeout(() => setError(''), 3000);
@@ -278,7 +280,6 @@ const UserManagement = () => {
   };
 
   const handleRoleChange = async (userId, newRole) => {
-    const currentUser = authService.getCurrentUser();
     if (userId === currentUser?.id) {
       setError('You cannot change your own role.');
       setTimeout(() => setError(''), 3000);
@@ -302,7 +303,6 @@ const UserManagement = () => {
   };
 
   const handleOpenDeleteModal = (user) => {
-    const currentUser = authService.getCurrentUser();
     if (user.id === currentUser?.id) {
       setError('You cannot delete your own account.');
       setTimeout(() => setError(''), 3000);
@@ -400,7 +400,7 @@ const UserManagement = () => {
     // If it's already a full URL, return as is
     if (profilePicture.startsWith('http')) return profilePicture;
     // Otherwise, prepend the backend URL
-    const url = `http://localhost:8000${profilePicture}`;
+    const url = getMediaUrl(profilePicture);
     return url;
   };
 
@@ -753,7 +753,7 @@ const UserManagement = () => {
                           },
                           borderRadius: 2,
                         }}
-                        disabled={user.id === authService.getCurrentUser()?.id}
+                        disabled={user.id === currentUser?.id}
                         renderValue={(value) => (
                           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                             {React.createElement(roleConfig[value].icon, { sx: { fontSize: 18, color: roleConfig[value].color } })}
@@ -810,7 +810,7 @@ const UserManagement = () => {
                       onChange={() => handleStatusChange(user.id, user.is_active)}
                       color="success"
                       size="small"
-                      disabled={user.id === authService.getCurrentUser()?.id}
+                      disabled={user.id === currentUser?.id}
                     />
                     <Chip
                       size="small"
@@ -854,7 +854,7 @@ const UserManagement = () => {
                       <IconButton
                         size="small"
                         onClick={() => handleOpenDeleteModal(user)}
-                        disabled={user.id === authService.getCurrentUser()?.id}
+                        disabled={user.id === currentUser?.id}
                         sx={{
                           bgcolor: 'error.50',
                           color: 'error.main',

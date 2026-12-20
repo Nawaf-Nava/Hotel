@@ -14,6 +14,7 @@ urlpatterns = [
     path('logout/', csrf_exempt(views.LogoutAPIView.as_view()), name='logout-api'),
     path('token/refresh/', csrf_exempt(views.TokenRefreshAPIView.as_view()), name='token-refresh'),
     path('profile/', csrf_exempt(views.UserProfileAPIView.as_view()), name='user-profile'),
+    path('privacy/export/', csrf_exempt(views.PersonalDataExportAPIView.as_view()), name='personal-data-export'),
     path('change-password/', csrf_exempt(views.PasswordChangeAPIView.as_view()), name='change-password'),
     path('register-form/', views.register_template, name='register'),
     path('password-reset/', csrf_exempt(views.PasswordResetRequestAPIview.as_view()), name='password-reset'),

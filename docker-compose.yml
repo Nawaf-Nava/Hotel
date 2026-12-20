@@ -49,6 +49,7 @@ services:
       dockerfile: Dockerfile.backend
     container_name: hms_backend
     restart: unless-stopped
+    init: true
     command:
       - /bin/sh
       - -c
@@ -94,6 +95,7 @@ services:
       dockerfile: Dockerfile.backend
     container_name: hms_celery
     restart: unless-stopped
+    init: true
     command: celery -A hotel_management worker -l info
     volumes:
       - media_volume:/app/media
@@ -130,6 +132,7 @@ services:
       dockerfile: Dockerfile.backend
     container_name: hms_celery_beat
     restart: unless-stopped
+    init: true
     command: celery -A hotel_management beat -l info --schedule /tmp/celerybeat-schedule
     env_file:
       - .env
@@ -164,6 +167,7 @@ services:
       dockerfile: Dockerfile.frontend
     container_name: hms_frontend
     restart: unless-stopped
+    init: true
     ports:
       - "127.0.0.1:5173:8080"
     depends_on:
