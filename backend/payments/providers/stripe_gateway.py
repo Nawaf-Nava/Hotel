@@ -88,7 +88,6 @@ class StripeGateway(PaymentGateway):
             raise GatewayConfigurationError(
                 'STRIPE_API_BASE must be the official https://api.stripe.com origin.'
             )
-            )
 
     def _request(self, method, path, *, form=None, idempotency_key=None, timeout=15):
         self._require_secret_key()
