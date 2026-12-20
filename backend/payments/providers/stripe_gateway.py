@@ -14,7 +14,11 @@ import time
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from urllib.error import HTTPError, URLError
+<<<<<<< HEAD
 from urllib.parse import urlencode, urlparse
+=======
+from urllib.parse import urlencode, urlsplit
+>>>>>>> 77d3f0ec26c4fe80d16525f9772ca1bfa1668589
 from urllib.request import Request, urlopen
 
 from django.conf import settings # pyright: ignore[reportMissingModuleSource]
@@ -70,6 +74,7 @@ class StripeGateway(PaymentGateway):
             raise GatewayConfigurationError(
                 'STRIPE_SECRET_KEY does not look like a Stripe secret key.'
             )
+<<<<<<< HEAD
         parsed_base = urlparse(self.api_base)
         if (
             parsed_base.scheme != 'https'
@@ -83,6 +88,23 @@ class StripeGateway(PaymentGateway):
         ):
             raise GatewayConfigurationError(
                 'STRIPE_API_BASE must be the official https://api.stripe.com origin.'
+=======
+        try:
+            parsed_api_base = urlsplit(self.api_base)
+            valid_api_base = (
+                parsed_api_base.scheme == 'https'
+                and bool(parsed_api_base.hostname)
+                and parsed_api_base.username is None
+                and parsed_api_base.password is None
+                and not parsed_api_base.query
+                and not parsed_api_base.fragment
+            )
+        except ValueError:
+            valid_api_base = False
+        if not valid_api_base:
+            raise GatewayConfigurationError(
+                'STRIPE_API_BASE must be a valid HTTPS URL without credentials, query, or fragment.'
+>>>>>>> 77d3f0ec26c4fe80d16525f9772ca1bfa1668589
             )
 
     def _request(self, method, path, *, form=None, idempotency_key=None, timeout=15):
@@ -104,7 +126,7 @@ class StripeGateway(PaymentGateway):
             method=method,
         )
         try:
-            with urlopen(request, timeout=timeout) as response:
+            with urlopen(request, timeout=timeout) as response:  # nosec B310: HTTPS-only API base is validated above.
                 raw = response.read()
         except HTTPError as exc:
             # Never echo provider bodies that might contain sensitive data.

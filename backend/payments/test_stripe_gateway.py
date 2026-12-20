@@ -71,6 +71,17 @@ def test_stripe_gateway_requires_secret_key(settings):
             idempotency_key='key-1',
         )
 
+def test_stripe_gateway_rejects_unsafe_api_base(settings):
+    settings.STRIPE_SECRET_KEY = 'sk_test_fake_key_for_unit_tests'
+    settings.STRIPE_API_BASE = 'http://api.stripe.test'
+    with pytest.raises(GatewayConfigurationError, match='valid HTTPS URL'):
+        StripeGateway()._require_secret_key()
+
+    settings.STRIPE_API_BASE = 'https://user:password@api.stripe.test'
+    with pytest.raises(GatewayConfigurationError, match='valid HTTPS URL'):
+        StripeGateway()._require_secret_key()
+
+
 
 def test_create_checkout_session_uses_hosted_checkout(
     monkeypatch, stripe_gateway, pending_payment
