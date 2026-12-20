@@ -42,7 +42,7 @@ def _sign(secret, payload, timestamp):
 def stripe_gateway(settings):
     settings.STRIPE_SECRET_KEY = 'sk_test_fake_key_for_unit_tests'
     settings.STRIPE_WEBHOOK_SECRET = 'whsec_test_secret'
-    settings.STRIPE_API_BASE = 'https://api.stripe.test'
+    settings.STRIPE_API_BASE = 'https://api.stripe.com'
     return StripeGateway()
 
 
@@ -73,12 +73,12 @@ def test_stripe_gateway_requires_secret_key(settings):
 
 def test_stripe_gateway_rejects_unsafe_api_base(settings):
     settings.STRIPE_SECRET_KEY = 'sk_test_fake_key_for_unit_tests'
-    settings.STRIPE_API_BASE = 'http://api.stripe.test'
-    with pytest.raises(GatewayConfigurationError, match='valid HTTPS URL'):
+    settings.STRIPE_API_BASE = 'http://api.stripe.com'
+    with pytest.raises(GatewayConfigurationError, match='official https://api.stripe.com origin'):
         StripeGateway()._require_secret_key()
 
-    settings.STRIPE_API_BASE = 'https://user:password@api.stripe.test'
-    with pytest.raises(GatewayConfigurationError, match='valid HTTPS URL'):
+    settings.STRIPE_API_BASE = 'https://user:password@api.stripe.com'
+    with pytest.raises(GatewayConfigurationError, match='official https://api.stripe.com origin'):
         StripeGateway()._require_secret_key()
 
 
@@ -112,7 +112,7 @@ def test_create_checkout_session_uses_hosted_checkout(
     assert session.provider_session_id == 'cs_test_123'
     assert session.checkout_url == 'https://checkout.stripe.com/pay/cs_test_123'
     assert session.expires_at is not None
-    assert captured['url'] == 'https://api.stripe.test/v1/checkout/sessions'
+    assert captured['url'] == 'https://api.stripe.com/v1/checkout/sessions'
     assert captured['headers']['Authorization'] == (
         'Bearer sk_test_fake_key_for_unit_tests'
     )
@@ -260,7 +260,7 @@ def test_create_refund_posts_amount_in_minor_units(
     assert refund['refund_id'] == 're_test_789'
     assert refund['amount'] == '50.50'
     assert 'amount=5050' in captured['body']
-    assert captured['url'] == 'https://api.stripe.test/v1/refunds'
+    assert captured['url'] == 'https://api.stripe.com/v1/refunds'
 
 
 @pytest.mark.django_db
