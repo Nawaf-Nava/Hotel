@@ -163,17 +163,24 @@ docker compose logs -f
 لا تستخدم إعدادات التطوير أو كلمات مرور تجريبية في الإنتاج، ولا ترفع ملفات .env أو المفاتيح السرية إلى المستودع.
 
 ## التوثيق
+
+### القسم الأول: فهرس الوثائق
+
+افتح [فهرس وثائق المشروع ومراحله](project-documentation/README.md) لمراجعة وثائق المتطلبات والتصميم والتنفيذ والاختبار والنشر والمراقبة. وتجد [فهرس مجلد التسليم النهائي](project-documentation/07_final_submission/README.md) ضمن وثائق المشروع.
+
 ابدأ من project-documentation/07_final_submission/FINAL_TECHNICAL_REPORT.md، ثم راجع مستندات المراحل الست ومتطلبات الأمن والاختبار والنشر والاستجابة للحوادث. لا تُعدّ أي أداة أمنية ناجحة لمجرد وجود Workflow لها؛ اعتمد على سجل تشغيل فعلي وتقرير ناتج.
 
 حالة الاختبارات والقيود الحالية موثقة في project-documentation/00_project_management/PROJECT_STATUS.md وproject-documentation/04_testing_verification/PHASE4_SECURITY_VERIFICATION_TESTING.md. يجب تحديث الأرقام والنتائج بعد كل تشغيل فعلي وعدم نقل نتائج قديمة على أنها نتائج حديثة.
 
-## ملفات التسليم للزملاء
+### القسم الثاني: تسليمات الدكتور الأربعة
 
 يمكن فتح الملفات من المستودع وتنزيلها من GitHub:
 
-1. **التقرير الفني النهائي:** [PDF](project-documentation/07_final_submission/FINAL_TECHNICAL_REPORT.pdf) | [نسخة Markdown](project-documentation/07_final_submission/FINAL_TECHNICAL_REPORT.md)
-2. **الكود المصدري:** [فتح المستودع على GitHub](https://github.com/Nawaf-Nava/Hotel) | [تنزيل نسخة ZIP من فرع development](https://github.com/Nawaf-Nava/Hotel/archive/refs/heads/development.zip)
-3. **العرض التقديمي:** [PDF](project-documentation/07_final_submission/FINAL_PRESENTATION.pdf) | [نسخة HTML](project-documentation/07_final_submission/FINAL_PRESENTATION.html)
-4. **الفيديو التوضيحي:** [نص وسيناريو التسجيل](project-documentation/07_final_submission/VIDEO_DEMO_SCRIPT.md). ملف فيديو مسجل غير موجود في المستودع حتى الآن.
+1. **التقرير الفني الشامل:** [PDF للتسليم](project-documentation/07_final_submission/FINAL_TECHNICAL_REPORT.pdf) | [نسخة قابلة للتحرير](project-documentation/07_final_submission/FINAL_TECHNICAL_REPORT.md).
+2. **العرض التقديمي:** [PowerPoint قابل للتحرير — 26 شريحة](project-documentation/07_final_submission/FINAL_PROJECT_PRESENTATION_PHASE4_UPDATED.pptx).
+3. **الكود المصدري وREADME:** [فتح المستودع على GitHub](https://github.com/Nawaf-Nava/Hotel) | [تنزيل نسخة ZIP من فرع development](https://github.com/Nawaf-Nava/Hotel/archive/refs/heads/development.zip). يتضمن المستودع README وملف `.gitignore` وملفات CI.
+4. **الفيديو التوضيحي:** [نص وسيناريو التسجيل](project-documentation/07_final_submission/VIDEO_DEMO_SCRIPT.md). ملف الفيديو المسجل غير موجود بعد.
+
+الوثائق والأدلة المساندة، بما فيها حالة تقارير SAST وZAP والاختراق وتصدير Threat Modeling Tool، موضحة في [صفحة تسليمات الدكتور](project-documentation/07_final_submission/README.md).
 
 > تظهر الملفات المنقولة على GitHub بعد رفع التغييرات إلى المستودع؛ روابط الكود وملف ZIP تعمل على نسخة فرع `development` المنشورة حاليًا.
