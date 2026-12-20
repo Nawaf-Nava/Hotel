@@ -370,6 +370,10 @@ The doctor-review deliverable for the Security Planning & Requirements phase is 
 
 The doctor-review deliverable for Secure Design and Threat Modeling is documented in [`project-documentation/PHASE2_SECURE_DESIGN_THREAT_MODEL.md`](project-documentation/PHASE2_SECURE_DESIGN_THREAT_MODEL.md). It includes the high-level architecture, DFD, network architecture, firewall rules, STRIDE threat register, Microsoft Threat Modeling Tool instructions, design-pattern evidence and the PDF report.
 
+### Phase 4 Security Verification & Testing Deliverable
+
+The doctor-review deliverable is [`project-documentation/PHASE4_SECURITY_VERIFICATION_TESTING.md`](project-documentation/PHASE4_SECURITY_VERIFICATION_TESTING.md), covering SAST, DAST, Burp/ZAP scenarios, penetration testing, remediation evidence and acceptance criteria.
+
 ---
 
 ## 👤 User Roles & Access Levels

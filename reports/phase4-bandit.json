@@ -1,19 +1,19 @@
 {
   "errors": [],
-  "generated_at": "2026-12-20T13:10:21Z",
+  "generated_at": "2026-12-20T13:33:39Z",
   "metrics": {
     "_totals": {
-      "CONFIDENCE.HIGH": 196,
+      "CONFIDENCE.HIGH": 195,
       "CONFIDENCE.LOW": 0,
       "CONFIDENCE.MEDIUM": 29,
       "CONFIDENCE.UNDEFINED": 0,
       "SEVERITY.HIGH": 0,
       "SEVERITY.LOW": 224,
-      "SEVERITY.MEDIUM": 1,
+      "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
       "loc": 21643,
       "nosec": 0,
-      "skipped_tests": 0
+      "skipped_tests": 1
     },
     "backend/authentication/__init__.py": {
       "CONFIDENCE.HIGH": 0,
@@ -1888,17 +1888,17 @@
       "skipped_tests": 0
     },
     "backend/payments/providers/stripe_gateway.py": {
-      "CONFIDENCE.HIGH": 1,
+      "CONFIDENCE.HIGH": 0,
       "CONFIDENCE.LOW": 0,
       "CONFIDENCE.MEDIUM": 0,
       "CONFIDENCE.UNDEFINED": 0,
       "SEVERITY.HIGH": 0,
       "SEVERITY.LOW": 0,
-      "SEVERITY.MEDIUM": 1,
+      "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
       "loc": 285,
       "nosec": 0,
-      "skipped_tests": 0
+      "skipped_tests": 1
     },
     "backend/payments/serializers.py": {
       "CONFIDENCE.HIGH": 0,
@@ -2486,26 +2486,5 @@
       "skipped_tests": 0
     }
   },
-  "results": [
-    {
-      "code": "96         try:\n97             with urlopen(request, timeout=timeout) as response:\n98                 raw = response.read()\n",
-      "col_offset": 17,
-      "end_col_offset": 50,
-      "filename": "backend/payments/providers/stripe_gateway.py",
-      "issue_confidence": "HIGH",
-      "issue_cwe": {
-        "id": 22,
-        "link": "https://cwe.mitre.org/data/definitions/22.html"
-      },
-      "issue_severity": "MEDIUM",
-      "issue_text": "Audit url open for permitted schemes. Allowing use of file:/ or custom schemes is often unexpected.",
-      "line_number": 97,
-      "line_range": [
-        97
-      ],
-      "more_info": "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_calls.html#b310-urllib-urlopen",
-      "test_id": "B310",
-      "test_name": "blacklist"
-    }
-  ]
+  "results": []
 }

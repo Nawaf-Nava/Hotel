@@ -62,6 +62,20 @@ dependency-check --enableExperimental --failOnCVSS 7 \
 
 لا يمكن اعتبار غياب تقرير Sonar أو OWASP Dependency-Check دليل نظافة. التقرير النهائي يجب أن يعرض نتيجة تشغيل حقيقية، يشمل CVSS والملف والخط والـCVE أو SQL query، ويعلّم أي Finding مقبولاً بأنه false positive بمبرر موثق.
 
+### 1.6 نتائج فحص محلي مؤكدة
+
+تم تشغيل الأدوات المحلية التالية بتاريخ 2026-12-20:
+
+| الفحص | النتيجة | دليل الملف |
+|-------|---------|------------|
+| Django system check | 0 مشاكل | تنفيذ `manage.py check` على SQLite بيئة الاختبار |
+| Backend pytest | 267 اختباراً ناجحاً | التنفيذ الكامل دون migrations واختبارات cache |
+| Bandit قبل الإصلاح | نتيجة MEDIUM واحدة في Stripe `urlopen` | التقرير الأصلي أظهر B310 بسبب عدم تعليق scheme verification |
+| Bandit بعد الإصلاح | 0 findings | `reports/phase4-bandit.json` |
+| pip-audit | تعذر الإكمال بسبب timeout على PyPI | يتطلب تشغيل CI أو شبكة مستقرة للـCVE database |
+
+الإجراء التصحيحي لـB310: تقييد Stripe API base إلى HTTPS في `_require_secret_key()` وإضافة تعليمة nosec موثقة للـexternal HTTPS request. لا يُقبل HTTP أو custom scheme.
+
 ## 2. التحليل الديناميكي — DAST
 
 ### 2.1 OWASP ZAP
