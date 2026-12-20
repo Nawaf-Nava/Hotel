@@ -14,11 +14,7 @@ import time
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from urllib.error import HTTPError, URLError
-<<<<<<< HEAD
 from urllib.parse import urlencode, urlparse
-=======
-from urllib.parse import urlencode, urlsplit
->>>>>>> 77d3f0ec26c4fe80d16525f9772ca1bfa1668589
 from urllib.request import Request, urlopen
 
 from django.conf import settings # pyright: ignore[reportMissingModuleSource]
@@ -74,37 +70,24 @@ class StripeGateway(PaymentGateway):
             raise GatewayConfigurationError(
                 'STRIPE_SECRET_KEY does not look like a Stripe secret key.'
             )
-<<<<<<< HEAD
-        parsed_base = urlparse(self.api_base)
-        if (
-            parsed_base.scheme != 'https'
-            or parsed_base.hostname != 'api.stripe.com'
-            or parsed_base.port is not None
-            or parsed_base.username is not None
-            or parsed_base.password is not None
-            or parsed_base.path not in ('', '/')
-            or parsed_base.query
-            or parsed_base.fragment
-        ):
-            raise GatewayConfigurationError(
-                'STRIPE_API_BASE must be the official https://api.stripe.com origin.'
-=======
         try:
-            parsed_api_base = urlsplit(self.api_base)
+            parsed_base = urlparse(self.api_base)
             valid_api_base = (
-                parsed_api_base.scheme == 'https'
-                and bool(parsed_api_base.hostname)
-                and parsed_api_base.username is None
-                and parsed_api_base.password is None
-                and not parsed_api_base.query
-                and not parsed_api_base.fragment
+                parsed_base.scheme == 'https'
+                and parsed_base.hostname == 'api.stripe.com'
+                and parsed_base.port is None
+                and parsed_base.username is None
+                and parsed_base.password is None
+                and parsed_base.path in ('', '/')
+                and not parsed_base.query
+                and not parsed_base.fragment
             )
         except ValueError:
             valid_api_base = False
         if not valid_api_base:
             raise GatewayConfigurationError(
-                'STRIPE_API_BASE must be a valid HTTPS URL without credentials, query, or fragment.'
->>>>>>> 77d3f0ec26c4fe80d16525f9772ca1bfa1668589
+                'STRIPE_API_BASE must be the official https://api.stripe.com origin.'
+            )
             )
 
     def _request(self, method, path, *, form=None, idempotency_key=None, timeout=15):
