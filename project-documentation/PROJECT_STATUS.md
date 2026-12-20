@@ -1,6 +1,6 @@
 # Project Status
 
-Last updated: 2026-12-17
+Last updated: 2026-12-20
 
 ## 1. System Overview
 
@@ -12,6 +12,12 @@ The Hotel Management System (HMS) remains a **modular monolith** built with:
 - **CI/DevSecOps:** GitHub Actions workflows for backend lint/tests/security, Docker build/Compose validation, Bandit, pip-audit, OWASP Dependency-Check, ZAP baseline, and optional SonarQube.
 
 Local apps: `authentication`, `hotels`, `bookings`, `payments`, `restaurants`, `guest_services`, `staff`, `reports`, `room_access`, `core`.
+
+## 1.1 Execution Modes
+
+- **Local development and academic demonstration:** Django and Vite run directly on the host operating system. PostgreSQL and Redis may run as native system services; SQLite/LocMem are limited development fallbacks.
+- **Container deployment:** Docker Compose remains part of the project for the secure deployment phase, with separate base, development and production configurations.
+- Running the application locally outside containers does not replace the required Docker deployment evidence. Both modes must remain available and documented.
 
 ## 2. Implemented Modules
 
