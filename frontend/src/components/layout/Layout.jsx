@@ -51,7 +51,8 @@ const Layout = ({ children }) => {
                       currentPath.startsWith('/operations') ||
                       currentPath.startsWith('/pricing') ||
                       currentPath.startsWith('/restaurants') ||
-                      currentPath.startsWith('/guest-services');
+                      currentPath.startsWith('/guest-services') ||
+                      currentPath.startsWith('/security');
 
   // Auth pages - minimal layout
   if (isAuthPage) {

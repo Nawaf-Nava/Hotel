@@ -17,6 +17,7 @@
 import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { useNotificationContext } from '../../context/NotificationContext';
 import {
   Box,
   Drawer,
@@ -31,6 +32,7 @@ import {
   IconButton,
   Avatar,
   Tooltip,
+  Badge,
   alpha,
   useTheme,
   useMediaQuery,
@@ -54,6 +56,7 @@ import {
   RoomService as RoomServiceIcon,
   Schedule as ScheduleIcon,
   Security as SecurityIcon,
+  Lock as LockIcon,
 } from '@mui/icons-material';
 
 const DRAWER_WIDTH_EXPANDED = 260;
@@ -63,6 +66,7 @@ const Sidebar = ({ open = true, onClose, variant = 'permanent', collapsed = fals
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
+  const { securityAlertCount = 0 } = useNotificationContext();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
 
@@ -162,6 +166,18 @@ const Sidebar = ({ open = true, onClose, variant = 'permanent', collapsed = fals
       roles: ['staff', 'manager', 'admin'],
     },
     {
+      title: 'Smart Locks & Access',
+      icon: LockIcon,
+      path: '/staff/smart-locks',
+      roles: ['staff', 'manager', 'admin'],
+    },
+    {
+      title: 'Security Center',
+      icon: SecurityIcon,
+      path: '/security',
+      roles: ['manager', 'admin'],
+    },
+    {
       title: 'Audit Logs',
       icon: SecurityIcon,
       path: '/admin/audit-logs',
@@ -207,9 +223,13 @@ const Sidebar = ({ open = true, onClose, variant = 'permanent', collapsed = fals
   const userRole = user?.role || 'guest';
 
   // Filter menu items based on user role
-  const filteredMenuItems = menuItems.filter(
-    (item) => !item.roles || item.roles.includes(userRole)
-  );
+  const filteredMenuItems = menuItems
+    .filter((item) => !item.roles || item.roles.includes(userRole))
+    .map((item) =>
+      item.path === '/security'
+        ? { ...item, badge: securityAlertCount }
+        : item
+    );
 
   const MenuItemContent = ({ item }) => {
     const Icon = item.icon;
@@ -264,7 +284,13 @@ const Sidebar = ({ open = true, onClose, variant = 'permanent', collapsed = fals
               : alpha('#fff', 0.6),
           }}
         >
-          <Icon sx={{ fontSize: 22 }} />
+          {item.badge > 0 ? (
+            <Badge badgeContent={item.badge} color="error" max={99}>
+              <Icon sx={{ fontSize: 22 }} />
+            </Badge>
+          ) : (
+            <Icon sx={{ fontSize: 22 }} />
+          )}
         </ListItemIcon>
         {!collapsed && (
           <>

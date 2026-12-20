@@ -1,5 +1,7 @@
 # Security Requirements & Controls
 
+> Arabic companion document: [`SECURITY_REQUIREMENTS_AR.md`](SECURITY_REQUIREMENTS_AR.md) (CIA asset analysis, stakeholders, threat sources, and functional/non-functional requirements).
+
 Last updated: 2026-12-16
 
 Status key: **Implemented** = present in code/config and covered where practical by tests or CI; **Partial** = primary control present, hardening follow-up recommended; **Planned** = documented only.

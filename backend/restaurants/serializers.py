@@ -260,3 +260,138 @@ class RestaurantOrderCreateSerializer(serializers.ModelSerializer):
             table.status = 'occupied'
             table.save(update_fields=['status'])
         return order
+
+
+from .models import BuffetBooking, BuffetSession
+
+
+class BuffetSessionSerializer(serializers.ModelSerializer):
+    restaurant_name = serializers.CharField(source='restaurant.name', read_only=True)
+    hotel_name = serializers.CharField(source='hotel.name', read_only=True)
+    seats_reserved = serializers.IntegerField(read_only=True)
+    seats_available = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = BuffetSession
+        fields = [
+            'id', 'restaurant', 'restaurant_name', 'hotel', 'hotel_name',
+            'name', 'description', 'date', 'start_time', 'end_time',
+            'price_per_person', 'currency', 'capacity', 'is_active',
+            'seats_reserved', 'seats_available', 'created_at', 'updated_at',
+        ]
+        read_only_fields = [
+            'hotel', 'hotel_name', 'restaurant_name', 'seats_reserved',
+            'seats_available', 'created_at', 'updated_at',
+        ]
+
+    def validate(self, attrs):
+        if self.instance is not None:
+            if attrs.get('restaurant') and attrs['restaurant'].id != self.instance.restaurant_id:
+                raise serializers.ValidationError(
+                    {'restaurant': 'A buffet session cannot change restaurant.'}
+                )
+            new_capacity = attrs.get('capacity', self.instance.capacity)
+            if new_capacity < self.instance.seats_reserved:
+                raise serializers.ValidationError({
+                    'capacity': 'Capacity cannot be below already reserved seats.'
+                })
+        capacity = attrs.get('capacity', getattr(self.instance, 'capacity', None))
+        if capacity is not None and capacity < 1:
+            raise serializers.ValidationError(
+                {'capacity': 'Capacity must be at least 1.'}
+            )
+        start = attrs.get('start_time', getattr(self.instance, 'start_time', None))
+        end = attrs.get('end_time', getattr(self.instance, 'end_time', None))
+        if start is not None and end is not None and end <= start:
+            raise serializers.ValidationError(
+                {'end_time': 'End time must be after start time.'}
+            )
+        price = attrs.get(
+            'price_per_person', getattr(self.instance, 'price_per_person', None)
+        )
+        if price is not None and price < 0:
+            raise serializers.ValidationError(
+                {'price_per_person': 'Price cannot be negative.'}
+            )
+        return attrs
+
+
+class BuffetBookingSerializer(serializers.ModelSerializer):
+    session_name = serializers.CharField(source='session.name', read_only=True)
+    restaurant_name = serializers.CharField(
+        source='session.restaurant.name', read_only=True
+    )
+    booking_reference = serializers.CharField(
+        source='booking.booking_reference', read_only=True, allow_null=True
+    )
+    guest_name = serializers.CharField(
+        source='guest.username', read_only=True, allow_null=True
+    )
+
+    class Meta:
+        model = BuffetBooking
+        fields = [
+            'id', 'booking_reference', 'session', 'session_name',
+            'restaurant_name', 'hotel', 'booking', 'guest', 'guest_name',
+            'guests_count', 'total_price', 'status', 'payment_status',
+            'notes', 'created_by', 'created_at', 'updated_at',
+            'checked_in_at', 'cancelled_at',
+        ]
+        read_only_fields = fields
+
+
+class BuffetBookingCreateSerializer(serializers.Serializer):
+    session = serializers.IntegerField()
+    booking = serializers.IntegerField(required=False, allow_null=True)
+    guests_count = serializers.IntegerField(required=False, min_value=1, max_value=100)
+    notes = serializers.CharField(required=False, allow_blank=True, max_length=2000)
+
+    def validate(self, attrs):
+        request = self.context['request']
+        user = request.user
+        from core.permissions import can_manage_hotel, is_staff_role
+        from .models import BuffetSession
+        from bookings.models import Booking
+
+        try:
+            session = BuffetSession.objects.select_related(
+                'restaurant', 'hotel'
+            ).get(pk=attrs['session'], is_active=True)
+        except (BuffetSession.DoesNotExist, ValueError, TypeError):
+            raise serializers.ValidationError(
+                {'session': 'Buffet session not found or inactive.'}
+            )
+        if not session.restaurant.is_active:
+            raise serializers.ValidationError(
+                {'session': 'The buffet restaurant is not active.'}
+            )
+
+        booking = None
+        if attrs.get('booking'):
+            booking = Booking.objects.select_related('hotel', 'user').filter(
+                pk=attrs['booking']
+            ).first()
+            if booking is None:
+                raise serializers.ValidationError({'booking': 'Booking not found.'})
+            if booking.hotel_id != session.hotel_id:
+                raise serializers.ValidationError(
+                    {'booking': 'Booking does not belong to this hotel.'}
+                )
+
+        if is_staff_role(user):
+            if not can_manage_hotel(user, session.hotel):
+                raise serializers.ValidationError(
+                    {'session': 'You do not have access to this hotel.'}
+                )
+        else:
+            if booking is None or booking.user_id != user.id:
+                raise serializers.ValidationError(
+                    {'booking': 'An active booking owned by you is required.'}
+                )
+            if booking.status not in ('confirmed', 'checked_in'):
+                raise serializers.ValidationError({'booking': 'Booking is not active.'})
+        if booking is not None and booking.status not in ('confirmed', 'checked_in'):
+            raise serializers.ValidationError({'booking': 'Booking is not active.'})
+        attrs['session_obj'] = session
+        attrs['booking_obj'] = booking
+        return attrs

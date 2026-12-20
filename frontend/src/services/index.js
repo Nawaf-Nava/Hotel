@@ -14,4 +14,6 @@ export { default as restaurantService } from './restaurantService';
 export { default as guestServiceService } from './guestServiceService';
 export { default as staffService } from './staffService';
 export { default as auditService } from './auditService';
+export { default as roomAccessService } from './roomAccessService';
+export { default as securityService } from './securityService';
 export { api, bookingsApi, API_BASE_URL } from './api';

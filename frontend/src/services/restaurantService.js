@@ -226,6 +226,77 @@ const restaurantService = {
     }
   },
 
+
+  // Buffet sessions & seat reservations
+  listBuffetSessions: async (params = {}) => {
+    try {
+      const response = await bookingsApi.get(`${BASE}/buffet-sessions/`, { params });
+      return { success: true, data: unwrapList(response.data) };
+    } catch (error) {
+      return { success: false, error: unwrapError(error, 'Failed to load buffet sessions') };
+    }
+  },
+
+  createBuffetSession: async (payload) => {
+    try {
+      const response = await bookingsApi.post(`${BASE}/buffet-sessions/`, payload);
+      return { success: true, data: unwrapData(response) };
+    } catch (error) {
+      return { success: false, error: unwrapError(error, 'Failed to create buffet session') };
+    }
+  },
+
+  updateBuffetSession: async (id, payload) => {
+    try {
+      const response = await bookingsApi.patch(`${BASE}/buffet-sessions/${id}/`, payload);
+      return { success: true, data: unwrapData(response) };
+    } catch (error) {
+      return { success: false, error: unwrapError(error, 'Failed to update buffet session') };
+    }
+  },
+
+  deleteBuffetSession: async (id) => {
+    try {
+      await bookingsApi.delete(`${BASE}/buffet-sessions/${id}/`);
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: unwrapError(error, 'Failed to delete buffet session') };
+    }
+  },
+
+  listBuffetBookings: async (params = {}) => {
+    try {
+      const response = await bookingsApi.get(`${BASE}/buffet-bookings/`, { params });
+      return { success: true, data: unwrapList(response.data) };
+    } catch (error) {
+      return { success: false, error: unwrapError(error, 'Failed to load buffet bookings') };
+    }
+  },
+
+  createBuffetBooking: async (payload) => {
+    try {
+      const response = await bookingsApi.post(`${BASE}/buffet-bookings/`, payload);
+      return { success: true, data: unwrapData(response) };
+    } catch (error) {
+      return { success: false, error: unwrapError(error, 'Failed to reserve buffet seats') };
+    }
+  },
+
+  buffetBookingAction: async (id, action, payload = {}) => {
+    try {
+      const response = await bookingsApi.post(
+        `${BASE}/buffet-bookings/${id}/${action}/`,
+        payload,
+      );
+      return { success: true, data: unwrapData(response) };
+    } catch (error) {
+      return { success: false, error: unwrapError(error, `Failed to ${action.replace(/_/g, ' ')} buffet booking`) };
+    }
+  },
+
+  getBuffetSessions: async (params = {}) => restaurantService.listBuffetSessions(params),
+  getBuffetBookings: async (params = {}) => restaurantService.listBuffetBookings(params),
+
   // Aliases used by page components.
   getRestaurants: async (params = {}) => restaurantService.listRestaurants(params),
   getMenuItems: async (params = {}) => restaurantService.listMenuItems(params),

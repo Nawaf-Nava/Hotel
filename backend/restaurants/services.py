@@ -344,3 +344,175 @@ class RestaurantOrderService:
             metadata={'order_id': order.id, 'amount': str(order.total_amount)},
         )
         return order
+
+
+class BuffetService:
+    """Capacity-controlled buffet session reservations with folio charging."""
+
+    ALLOWED_TRANSITIONS = {
+        'reserved': {'confirmed', 'checked_in', 'cancelled', 'no_show'},
+        'confirmed': {'checked_in', 'cancelled', 'no_show'},
+        'checked_in': {'completed'},
+        'completed': set(),
+        'cancelled': set(),
+        'no_show': set(),
+    }
+
+    @staticmethod
+    @transaction.atomic
+    def create_booking(
+        *,
+        session,
+        guests_count=1,
+        booking=None,
+        guest=None,
+        user=None,
+        notes='',
+    ):
+        from decimal import Decimal, ROUND_HALF_UP
+        from django.db.models import Sum
+        from .models import BuffetBooking, BuffetSession
+
+        session = BuffetSession.objects.select_for_update().select_related(
+            'restaurant', 'hotel'
+        ).get(pk=session.pk)
+        if not session.is_active or not session.restaurant.is_active:
+            raise ValueError('The selected buffet session is not available.')
+        try:
+            guests_count = int(guests_count)
+        except (TypeError, ValueError):
+            raise ValueError('Guests count must be an integer.')
+        if guests_count < 1 or guests_count > 100:
+            raise ValueError('Guests count must be between 1 and 100.')
+
+        if booking is not None:
+            if booking.hotel_id != session.hotel_id:
+                raise ValueError('Booking does not belong to this hotel.')
+            if booking.status not in ('confirmed', 'checked_in'):
+                raise ValueError('Buffet bookings require an active stay.')
+            guest = guest or booking.user
+
+        reserved = BuffetBooking.objects.filter(
+            session=session,
+            status__in=['reserved', 'confirmed', 'checked_in'],
+        ).aggregate(total=Sum('guests_count'))['total'] or 0
+        if reserved + guests_count > session.capacity:
+            raise ValueError('The buffet session does not have enough seats available.')
+
+        total = (
+            Decimal(str(session.price_per_person)) * guests_count
+        ).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        return BuffetBooking.objects.create(
+            session=session,
+            hotel=session.hotel,
+            booking=booking,
+            guest=guest,
+            guests_count=guests_count,
+            total_price=total,
+            notes=notes or '',
+            created_by=user,
+        )
+
+    @staticmethod
+    @transaction.atomic
+    def update_status(booking_obj, new_status, *, user=None, notes=''):
+        from django.utils import timezone
+        from .models import BuffetBooking
+
+        BuffetBooking.objects.select_for_update().get(pk=booking_obj.pk)
+        if new_status not in dict(BuffetBooking.STATUS_CHOICES):
+            raise ValueError('Invalid buffet booking status.')
+        if new_status not in BuffetService.ALLOWED_TRANSITIONS.get(
+            booking_obj.status, set()
+        ):
+            raise ValueError(
+                f'Cannot change status from {booking_obj.status} to {new_status}.'
+            )
+        if notes:
+            booking_obj.notes = f'{booking_obj.notes}\n{notes}'.strip()
+        if new_status == 'checked_in':
+            booking_obj.checked_in_at = timezone.now()
+        if new_status == 'completed':
+            if booking_obj.payment_status == 'unpaid':
+                if booking_obj.booking_id and booking_obj.total_price > 0:
+                    BuffetService._charge_to_room(booking_obj, user=user)
+                else:
+                    booking_obj.payment_status = 'paid'
+        if new_status in ('cancelled', 'no_show'):
+            booking_obj.cancelled_at = timezone.now()
+            if booking_obj.payment_status == 'charged_to_room' and booking_obj.booking_id:
+                from payments.services import reverse_charge_from_booking
+                reverse_charge_from_booking(
+                    booking_obj.booking,
+                    source_type='buffet_booking',
+                    source_id=booking_obj.id,
+                    user=user,
+                    description=(
+                        f'Reversed room charge for {new_status} buffet booking '
+                        f'{booking_obj.booking_reference}'
+                    ),
+                )
+                booking_obj.payment_status = 'refunded'
+            elif booking_obj.payment_status == 'paid':
+                booking_obj.payment_status = 'refunded'
+        booking_obj.status = new_status
+        booking_obj.save()
+        return booking_obj
+
+    @staticmethod
+    @transaction.atomic
+    def charge_to_room(booking_obj, *, user=None):
+        from .models import BuffetBooking
+
+        BuffetBooking.objects.select_for_update().get(pk=booking_obj.pk)
+        if booking_obj.payment_status != 'unpaid':
+            raise ValueError('Only unpaid buffet bookings can be charged to a room.')
+        if booking_obj.status in ('cancelled', 'no_show'):
+            raise ValueError('Closed buffet bookings cannot be charged.')
+        if booking_obj.total_price is None or booking_obj.total_price <= 0:
+            raise ValueError('No chargeable amount for this buffet booking.')
+        if booking_obj.booking_id is None:
+            raise ValueError('Buffet booking is not linked to a stay.')
+        if booking_obj.booking.hotel_id != booking_obj.hotel_id:
+            raise ValueError('Booking belongs to a different hotel.')
+        if booking_obj.booking.status not in ('confirmed', 'checked_in'):
+            raise ValueError('Buffet bookings can only be charged to active stays.')
+        BuffetService._charge_to_room(booking_obj, user=user)
+        return booking_obj
+
+    @staticmethod
+    def _charge_to_room(booking_obj, user=None):
+        from payments.services import add_charge_to_booking
+
+        booking_obj.payment_status = 'charged_to_room'
+        booking_obj.save(update_fields=['payment_status', 'updated_at'])
+        add_charge_to_booking(
+            booking_obj.booking,
+            service_name=(
+                f'Buffet - {booking_obj.session.name} '
+                f'({booking_obj.guests_count} guests)'
+            ),
+            amount=booking_obj.total_price,
+            item_type='restaurant',
+            description=(
+                f'Buffet booking {booking_obj.booking_reference} - '
+                f'{booking_obj.session.name}'
+            ),
+            added_by=user,
+            notes=booking_obj.notes,
+            source_type='buffet_booking',
+            source_id=booking_obj.id,
+        )
+        log_security_event(
+            user, 'financial', 'buffet_booking_charged',
+            description=(
+                f'Charged buffet booking {booking_obj.booking_reference} '
+                f'({booking_obj.total_price}) to booking '
+                f'{booking_obj.booking.booking_reference}'
+            ),
+            metadata={
+                'buffet_booking_id': booking_obj.id,
+                'booking_id': booking_obj.booking_id,
+                'amount': str(booking_obj.total_price),
+            },
+        )

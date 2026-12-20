@@ -34,7 +34,6 @@ import {
   Refresh,
   LocalOffer,
   DateRange,
-  Visibility,
 } from '@mui/icons-material';
 import DataTable from '../../components/common/DataTable';
 import { pricingService, hotelService } from '../../services';
@@ -74,17 +73,11 @@ const PricingDashboard = () => {
       case 'room_type':
         result = await pricingService.getRoomTypePricing({ hotel: selectedHotel });
         break;
-      case 'view':
-        result = await pricingService.getViewPricing({ hotel: selectedHotel });
-        break;
       case 'seasonal':
         result = await pricingService.getSeasonalPricing({ hotel: selectedHotel });
         break;
-      case 'day_type':
-        result = await pricingService.getDayTypePricing({ hotel: selectedHotel });
-        break;
       case 'promotions':
-        result = await pricingService.getPromotionalDiscounts({ hotel: selectedHotel });
+        result = await pricingService.getPromoCodes({ hotel: selectedHotel });
         break;
       default:
         result = { success: false };
@@ -115,17 +108,11 @@ const PricingDashboard = () => {
       case 'room_type':
         result = await pricingService.deleteRoomTypePricing(id);
         break;
-      case 'view':
-        result = await pricingService.deleteViewPricing(id);
-        break;
       case 'seasonal':
         result = await pricingService.deleteSeasonalPricing(id);
         break;
-      case 'day_type':
-        result = await pricingService.deleteDayTypePricing(id);
-        break;
       case 'promotions':
-        result = await pricingService.deletePromotionalDiscount(id);
+        result = await pricingService.deletePromoCode(id);
         break;
       default:
         result = { success: false };
@@ -141,63 +128,131 @@ const PricingDashboard = () => {
     setDeleteLoading(false);
   };
 
+  const formatMoney = (value, currency = 'GBP') => {
+    const numeric = Number(value);
+    return Number.isFinite(numeric) ? `${currency} ${numeric.toFixed(2)}` : '-';
+  };
+
+  const formatDate = (value) => {
+    if (!value) return '-';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
+  };
+
   const getColumns = () => {
     switch (activeTab) {
       case 'room_type':
         return [
           { id: 'room_type_display', label: 'Room Type', sortable: true },
-          { id: 'base_price', label: 'Base Price', render: (row) => `£${parseFloat(row.base_price).toFixed(2)}` },
+          {
+            id: 'off_peak_price',
+            label: 'Off-Peak Price',
+            render: (row) => formatMoney(row.off_peak_price, row.currency),
+          },
+          {
+            id: 'peak_price',
+            label: 'Peak Price',
+            render: (row) => formatMoney(row.peak_price, row.currency),
+          },
           { id: 'currency', label: 'Currency' },
-          { id: 'is_active', label: 'Status', render: (row) => <Chip label={row.is_active ? 'Active' : 'Inactive'} color={row.is_active ? 'success' : 'default'} size="small" /> },
-          { id: 'actions', label: 'Actions', sortable: false, render: (row) => (
-            <IconButton size="small" onClick={() => handleDeleteClick(row.id)} color="error"><Delete /></IconButton>
-          )},
-        ];
-      case 'view':
-        return [
-          { id: 'view_name', label: 'View Type', sortable: true },
-          { id: 'modifier_type_display', label: 'Modifier Type' },
-          { id: 'modifier_value', label: 'Value', render: (row) => row.modifier_type === 'percentage' ? `${row.modifier_value}%` : `£${row.modifier_value}` },
-          { id: 'is_active', label: 'Status', render: (row) => <Chip label={row.is_active ? 'Active' : 'Inactive'} color={row.is_active ? 'success' : 'default'} size="small" /> },
-          { id: 'actions', label: 'Actions', sortable: false, render: (row) => (
-            <IconButton size="small" onClick={() => handleDeleteClick(row.id)} color="error"><Delete /></IconButton>
-          )},
+          {
+            id: 'is_active',
+            label: 'Status',
+            render: (row) => (
+              <Chip
+                label={row.is_active ? 'Active' : 'Inactive'}
+                color={row.is_active ? 'success' : 'default'}
+                size="small"
+              />
+            ),
+          },
+          {
+            id: 'actions',
+            label: 'Actions',
+            sortable: false,
+            render: (row) => (
+              <IconButton size="small" onClick={() => handleDeleteClick(row.id)} color="error">
+                <Delete />
+              </IconButton>
+            ),
+          },
         ];
       case 'seasonal':
         return [
           { id: 'season_name', label: 'Season', sortable: true },
           { id: 'start_date', label: 'Start Date', sortable: true },
           { id: 'end_date', label: 'End Date', sortable: true },
-          { id: 'modifier_type_display', label: 'Modifier Type' },
-          { id: 'modifier_value', label: 'Value', render: (row) => row.modifier_type === 'percentage' ? `${row.modifier_value}%` : `£${row.modifier_value}` },
-          { id: 'is_active', label: 'Status', render: (row) => <Chip label={row.is_active ? 'Active' : 'Inactive'} color={row.is_active ? 'success' : 'default'} size="small" /> },
-          { id: 'actions', label: 'Actions', sortable: false, render: (row) => (
-            <IconButton size="small" onClick={() => handleDeleteClick(row.id)} color="error"><Delete /></IconButton>
-          )},
-        ];
-      case 'day_type':
-        return [
-          { id: 'day_type_name', label: 'Day Type', sortable: true },
-          { id: 'applicable_days', label: 'Days', render: (row) => Array.isArray(row.applicable_days) ? row.applicable_days.join(', ') : row.applicable_days },
-          { id: 'modifier_type_display', label: 'Modifier Type' },
-          { id: 'modifier_value', label: 'Value', render: (row) => row.modifier_type === 'percentage' ? `${row.modifier_value}%` : `£${row.modifier_value}` },
-          { id: 'is_active', label: 'Status', render: (row) => <Chip label={row.is_active ? 'Active' : 'Inactive'} color={row.is_active ? 'success' : 'default'} size="small" /> },
-          { id: 'actions', label: 'Actions', sortable: false, render: (row) => (
-            <IconButton size="small" onClick={() => handleDeleteClick(row.id)} color="error"><Delete /></IconButton>
-          )},
+          {
+            id: 'is_peak_season',
+            label: 'Season Type',
+            render: (row) => (
+              <Chip
+                label={row.is_peak_season ? 'Peak' : 'Off-Peak'}
+                color={row.is_peak_season ? 'warning' : 'info'}
+                size="small"
+              />
+            ),
+          },
+          {
+            id: 'is_active',
+            label: 'Status',
+            render: (row) => (
+              <Chip
+                label={row.is_active ? 'Active' : 'Inactive'}
+                color={row.is_active ? 'success' : 'default'}
+                size="small"
+              />
+            ),
+          },
+          {
+            id: 'actions',
+            label: 'Actions',
+            sortable: false,
+            render: (row) => (
+              <IconButton size="small" onClick={() => handleDeleteClick(row.id)} color="error">
+                <Delete />
+              </IconButton>
+            ),
+          },
         ];
       case 'promotions':
         return [
-          { id: 'promotion_name', label: 'Promotion', sortable: true },
-          { id: 'promo_code', label: 'Code' },
+          { id: 'code', label: 'Code', sortable: true },
+          { id: 'description', label: 'Description' },
           { id: 'discount_type_display', label: 'Type' },
-          { id: 'discount_value', label: 'Discount', render: (row) => row.discount_type === 'percentage' ? `${row.discount_value}%` : `£${row.discount_value}` },
-          { id: 'start_date', label: 'Start', sortable: true },
-          { id: 'end_date', label: 'End', sortable: true },
-          { id: 'is_active', label: 'Status', render: (row) => <Chip label={row.is_active ? 'Active' : 'Inactive'} color={row.is_active ? 'success' : 'default'} size="small" /> },
-          { id: 'actions', label: 'Actions', sortable: false, render: (row) => (
-            <IconButton size="small" onClick={() => handleDeleteClick(row.id)} color="error"><Delete /></IconButton>
-          )},
+          {
+            id: 'discount_value',
+            label: 'Discount',
+            render: (row) => (
+              row.discount_type === 'percentage'
+                ? `${row.discount_value}%`
+                : formatMoney(row.discount_value)
+            ),
+          },
+          { id: 'redemption_count', label: 'Used' },
+          { id: 'starts_at', label: 'Starts', render: (row) => formatDate(row.starts_at) },
+          { id: 'expires_at', label: 'Expires', render: (row) => formatDate(row.expires_at) },
+          {
+            id: 'is_active',
+            label: 'Status',
+            render: (row) => (
+              <Chip
+                label={row.is_active ? 'Active' : 'Inactive'}
+                color={row.is_active ? 'success' : 'default'}
+                size="small"
+              />
+            ),
+          },
+          {
+            id: 'actions',
+            label: 'Actions',
+            sortable: false,
+            render: (row) => (
+              <IconButton size="small" onClick={() => handleDeleteClick(row.id)} color="error">
+                <Delete />
+              </IconButton>
+            ),
+          },
         ];
       default:
         return [];
@@ -206,9 +261,7 @@ const PricingDashboard = () => {
 
   const tabs = [
     { value: 'room_type', label: 'Room Type Pricing', icon: <CurrencyPound /> },
-    { value: 'view', label: 'View Pricing', icon: <Visibility /> },
     { value: 'seasonal', label: 'Seasonal Pricing', icon: <DateRange /> },
-    { value: 'day_type', label: 'Day Type Pricing', icon: <DateRange /> },
     { value: 'promotions', label: 'Promotions', icon: <LocalOffer /> },
   ];
 

@@ -54,55 +54,6 @@ const pricingService = {
     }
   },
 
-  // View Pricing
-  getViewPricing: async (params = {}) => {
-    try {
-      const response = await api.get('/view-pricing/', { params });
-      return { success: true, data: response.data };
-    } catch (error) {
-      return {
-        success: false,
-        error: error.response?.data || 'Failed to fetch view pricing',
-      };
-    }
-  },
-
-  createViewPricing: async (data) => {
-    try {
-      const response = await api.post('/view-pricing/', data);
-      return { success: true, data: response.data };
-    } catch (error) {
-      return {
-        success: false,
-        error: error.response?.data || 'Failed to create view pricing',
-      };
-    }
-  },
-
-  updateViewPricing: async (id, data) => {
-    try {
-      const response = await api.put(`/view-pricing/${id}/`, data);
-      return { success: true, data: response.data };
-    } catch (error) {
-      return {
-        success: false,
-        error: error.response?.data || 'Failed to update view pricing',
-      };
-    }
-  },
-
-  deleteViewPricing: async (id) => {
-    try {
-      await api.delete(`/view-pricing/${id}/`);
-      return { success: true };
-    } catch (error) {
-      return {
-        success: false,
-        error: error.response?.data || 'Failed to delete view pricing',
-      };
-    }
-  },
-
   // Seasonal Pricing
   getSeasonalPricing: async (params = {}) => {
     try {
@@ -152,100 +103,51 @@ const pricingService = {
     }
   },
 
-  // Day Type Pricing
-  getDayTypePricing: async (params = {}) => {
+  // Promotions (Promo Codes API)
+  getPromoCodes: async (params = {}) => {
     try {
-      const response = await api.get('/day-type-pricing/', { params });
+      const response = await api.get('/promo-codes/', { params });
       return { success: true, data: response.data };
     } catch (error) {
       return {
         success: false,
-        error: error.response?.data || 'Failed to fetch day type pricing',
+        error: error.response?.data || 'Failed to fetch promotions',
       };
     }
   },
 
-  createDayTypePricing: async (data) => {
+  createPromoCode: async (data) => {
     try {
-      const response = await api.post('/day-type-pricing/', data);
+      const response = await api.post('/promo-codes/', data);
       return { success: true, data: response.data };
     } catch (error) {
       return {
         success: false,
-        error: error.response?.data || 'Failed to create day type pricing',
+        error: error.response?.data || 'Failed to create promotion',
       };
     }
   },
 
-  updateDayTypePricing: async (id, data) => {
+  updatePromoCode: async (id, data) => {
     try {
-      const response = await api.put(`/day-type-pricing/${id}/`, data);
+      const response = await api.patch(`/promo-codes/${id}/`, data);
       return { success: true, data: response.data };
     } catch (error) {
       return {
         success: false,
-        error: error.response?.data || 'Failed to update day type pricing',
+        error: error.response?.data || 'Failed to update promotion',
       };
     }
   },
 
-  deleteDayTypePricing: async (id) => {
+  deletePromoCode: async (id) => {
     try {
-      await api.delete(`/day-type-pricing/${id}/`);
+      await api.delete(`/promo-codes/${id}/`);
       return { success: true };
     } catch (error) {
       return {
         success: false,
-        error: error.response?.data || 'Failed to delete day type pricing',
-      };
-    }
-  },
-
-  // Promotional Discounts
-  getPromotionalDiscounts: async (params = {}) => {
-    try {
-      const response = await api.get('/promotional-discounts/', { params });
-      return { success: true, data: response.data };
-    } catch (error) {
-      return {
-        success: false,
-        error: error.response?.data || 'Failed to fetch promotional discounts',
-      };
-    }
-  },
-
-  createPromotionalDiscount: async (data) => {
-    try {
-      const response = await api.post('/promotional-discounts/', data);
-      return { success: true, data: response.data };
-    } catch (error) {
-      return {
-        success: false,
-        error: error.response?.data || 'Failed to create promotional discount',
-      };
-    }
-  },
-
-  updatePromotionalDiscount: async (id, data) => {
-    try {
-      const response = await api.put(`/promotional-discounts/${id}/`, data);
-      return { success: true, data: response.data };
-    } catch (error) {
-      return {
-        success: false,
-        error: error.response?.data || 'Failed to update promotional discount',
-      };
-    }
-  },
-
-  deletePromotionalDiscount: async (id) => {
-    try {
-      await api.delete(`/promotional-discounts/${id}/`);
-      return { success: true };
-    } catch (error) {
-      return {
-        success: false,
-        error: error.response?.data || 'Failed to delete promotional discount',
+        error: error.response?.data || 'Failed to delete promotion',
       };
     }
   },

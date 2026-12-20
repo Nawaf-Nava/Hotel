@@ -6,7 +6,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Box, Button, Chip, Container, FormControl, Grid, InputLabel,
-  MenuItem, Paper, Select, Tab, Tabs, TextField, Typography, IconButton,
+  MenuItem, Paper, Select, Tab, Tabs, Table, TableBody, TableCell,
+  TableContainer, TableHead, TableRow, TextField, Typography, IconButton,
 } from '@mui/material';
 import { Delete as DeleteIcon, Add as AddIcon, Refresh as RefreshIcon } from '@mui/icons-material';
 import restaurantService from '../../services/restaurantService';
@@ -46,6 +47,15 @@ const RestaurantPOSPage = () => {
     order_type: 'dine_in', booking: '', table: '', notes: '',
     items: [{ menu_item: '', quantity: 1 }],
   });
+  const [buffetSessions, setBuffetSessions] = useState([]);
+  const [buffetBookings, setBuffetBookings] = useState([]);
+  const [buffetSessionForm, setBuffetSessionForm] = useState({
+    name: '', description: '', date: '', start_time: '', end_time: '',
+    price_per_person: '', capacity: 10,
+  });
+  const [buffetBookingForm, setBuffetBookingForm] = useState({
+    session: '', booking: '', guests_count: 1, notes: '',
+  });
 
   const selectedRestaurantObj = useMemo(
     () => restaurants.find((r) => String(r.id) === String(selectedRestaurant)),
@@ -76,22 +86,36 @@ const RestaurantPOSPage = () => {
     if (ordersResult.success) setOrders(ordersResult.data || []);
   }, [selectedRestaurant]);
 
+  const loadBuffetData = useCallback(async () => {
+    const params = { page_size: 200 };
+    if (selectedRestaurant) params.restaurant = selectedRestaurant;
+    const [sessionsResult, bookingsResult] = await Promise.all([
+      restaurantService.getBuffetSessions(params),
+      restaurantService.getBuffetBookings({ page_size: 200 }),
+    ]);
+    if (sessionsResult.success) setBuffetSessions(sessionsResult.data || []);
+    if (bookingsResult.success) setBuffetBookings(bookingsResult.data || []);
+  }, [selectedRestaurant]);
+
   useEffect(() => {
     loadRestaurants();
     if (isStaffRole) {
       hotelService.getAll().then((result) => {
         if (result.success) setHotels(result.data.results || result.data || []);
       });
-    } else {
-      bookingService.getAll().then((result) => {
-        if (result.success) setBookings(result.data.results || result.data || []);
-      });
     }
+    bookingService.getAll({ page_size: 500 }).then((result) => {
+      if (result.success) setBookings(result.data.results || result.data || []);
+    });
   }, [isStaffRole, loadRestaurants]);
 
   useEffect(() => {
     loadRestaurantData();
   }, [loadRestaurantData]);
+
+  useEffect(() => {
+    loadBuffetData();
+  }, [loadBuffetData]);
 
   useEffect(() => {
     if (restaurants.length === 0) return;
@@ -107,6 +131,7 @@ const RestaurantPOSPage = () => {
     setLoading(true);
     await loadRestaurants();
     await loadRestaurantData();
+    await loadBuffetData();
     setLoading(false);
   };
 
@@ -252,6 +277,98 @@ const RestaurantPOSPage = () => {
     }
   };
 
+  const handleCreateBuffetSession = async (event) => {
+    event.preventDefault();
+    if (!selectedRestaurant) {
+      showError('Select a restaurant first');
+      return;
+    }
+    const payload = {
+      restaurant: Number(selectedRestaurant),
+      name: buffetSessionForm.name,
+      description: buffetSessionForm.description,
+      date: buffetSessionForm.date,
+      start_time: buffetSessionForm.start_time,
+      end_time: buffetSessionForm.end_time,
+      price_per_person: buffetSessionForm.price_per_person,
+      capacity: Number(buffetSessionForm.capacity || 1),
+    };
+    const result = await restaurantService.createBuffetSession(payload);
+    if (result.success) {
+      showSuccess(`Buffet session ${result.data.name} created`);
+      setBuffetSessionForm({
+        name: '', description: '', date: '', start_time: '', end_time: '',
+        price_per_person: '', capacity: 10,
+      });
+      loadBuffetData();
+    } else {
+      showError(typeof result.error === 'string' ? result.error : JSON.stringify(result.error));
+    }
+  };
+
+  const handleDeleteBuffetSession = async (session) => {
+    if (!window.confirm(`Delete buffet session "${session.name}"?`)) return;
+    const result = await restaurantService.deleteBuffetSession(session.id);
+    if (result.success) {
+      showSuccess('Buffet session deleted');
+      loadBuffetData();
+    } else {
+      showError(typeof result.error === 'string' ? result.error : 'Could not delete session');
+    }
+  };
+
+  const handleCreateBuffetBooking = async (event) => {
+    event.preventDefault();
+    if (!buffetBookingForm.session) {
+      showError('Select a buffet session');
+      return;
+    }
+    const payload = {
+      session: Number(buffetBookingForm.session),
+      guests_count: Number(buffetBookingForm.guests_count || 1),
+      notes: buffetBookingForm.notes,
+    };
+    if (buffetBookingForm.booking) payload.booking = Number(buffetBookingForm.booking);
+    const result = await restaurantService.createBuffetBooking(payload);
+    if (result.success) {
+      showSuccess(`Buffet booking ${result.data.booking_reference} created`);
+      setBuffetBookingForm({ session: '', booking: '', guests_count: 1, notes: '' });
+      loadBuffetData();
+    } else {
+      showError(typeof result.error === 'string' ? result.error : JSON.stringify(result.error));
+    }
+  };
+
+  const handleBuffetAction = async (buffetBooking, action) => {
+    const payload = action === 'cancel'
+      ? { reason: window.prompt('Cancellation reason:', '') || '' }
+      : {};
+    const result = await restaurantService.buffetBookingAction(buffetBooking.id, action, payload);
+    if (result.success) {
+      showSuccess(`Buffet booking ${buffetBooking.booking_reference} -> ${action}`);
+      loadBuffetData();
+    } else {
+      showError(typeof result.error === 'string' ? result.error : `Buffet ${action} failed`);
+    }
+  };
+
+  const visibleBuffetBookings = useMemo(() => {
+    const sessionIds = new Set(buffetSessions.map((session) => session.id));
+    if (sessionIds.size === 0) return isStaffRole ? buffetBookings : [];
+    return buffetBookings.filter((booking) => sessionIds.has(booking.session));
+  }, [buffetBookings, buffetSessions, isStaffRole]);
+
+  const selectedBuffetSession = useMemo(
+    () => buffetSessions.find((session) => String(session.id) === String(buffetBookingForm.session)),
+    [buffetSessions, buffetBookingForm.session],
+  );
+
+  const buffetBookingOptions = useMemo(() => {
+    const active = bookings.filter((booking) => ['confirmed', 'checked_in'].includes(booking.status));
+    if (!selectedBuffetSession) return active;
+    return active.filter((booking) => String(booking.hotel) === String(selectedBuffetSession.hotel));
+  }, [bookings, selectedBuffetSession]);
+
   return (
     <>
       {!isStaffRole && <Hero initialCollapsed hideBottomNav />}
@@ -272,6 +389,7 @@ const RestaurantPOSPage = () => {
         <Tabs value={tab} onChange={(_, value) => setTab(value)}>
           <Tab label="Orders & POS" />
           <Tab label="Menu" />
+          <Tab label="Buffet" />
           {canManageConfig && <Tab label="Restaurants" />}
         </Tabs>
       </Paper>
@@ -539,7 +657,262 @@ const RestaurantPOSPage = () => {
         </Grid>
       )}
 
-      {tab === 2 && canManageConfig && (
+      {tab === 2 && (
+        <>
+          <Paper component="form" onSubmit={handleCreateBuffetBooking} sx={{ p: 2, mb: 2 }}>
+            <Typography variant="h6" gutterBottom>Reserve Buffet Seats</Typography>
+            <Grid container spacing={2} alignItems="center">
+              <Grid item xs={12} md={4}>
+                <FormControl fullWidth size="small" required>
+                  <InputLabel>Buffet Session</InputLabel>
+                  <Select
+                    value={buffetBookingForm.session}
+                    label="Buffet Session"
+                    onChange={(e) => setBuffetBookingForm({ ...buffetBookingForm, session: e.target.value, booking: '' })}
+                  >
+                    <MenuItem value="" disabled>Select a session</MenuItem>
+                    {buffetSessions
+                      .filter((session) => session.is_active && session.seats_available > 0)
+                      .map((session) => (
+                        <MenuItem key={session.id} value={session.id}>
+                          {session.name} — {session.date} {session.start_time?.slice(0, 5)}–{session.end_time?.slice(0, 5)}
+                          {' '}· £{session.price_per_person} · {session.seats_available} seats left
+                        </MenuItem>
+                      ))}
+                  </Select>
+                </FormControl>
+              </Grid>
+              <Grid item xs={12} md={3}>
+                <FormControl fullWidth size="small" required={!isStaffRole}>
+                  <InputLabel>Booking</InputLabel>
+                  <Select
+                    value={buffetBookingForm.booking}
+                    label="Booking"
+                    onChange={(e) => setBuffetBookingForm({ ...buffetBookingForm, booking: e.target.value })}
+                  >
+                    <MenuItem value="">{isStaffRole ? 'No linked booking' : 'Select your active booking'}</MenuItem>
+                    {buffetBookingOptions.map((booking) => (
+                      <MenuItem key={booking.id} value={booking.id}>
+                        {booking.booking_reference || `Booking #${booking.id}`}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              </Grid>
+              <Grid item xs={6} md={1}>
+                <TextField
+                  fullWidth size="small" type="number" label="Guests"
+                  inputProps={{ min: 1, max: 100 }}
+                  value={buffetBookingForm.guests_count}
+                  onChange={(e) => setBuffetBookingForm({ ...buffetBookingForm, guests_count: e.target.value })}
+                />
+              </Grid>
+              <Grid item xs={12} md={2}>
+                <TextField
+                  fullWidth size="small" label="Notes"
+                  value={buffetBookingForm.notes}
+                  onChange={(e) => setBuffetBookingForm({ ...buffetBookingForm, notes: e.target.value })}
+                />
+              </Grid>
+              <Grid item xs={12} md={2}>
+                <Button type="submit" variant="contained">Reserve</Button>
+              </Grid>
+            </Grid>
+          </Paper>
+
+          {canManageConfig && (
+            <Paper component="form" onSubmit={handleCreateBuffetSession} sx={{ p: 2, mb: 2 }}>
+              <Typography variant="h6" gutterBottom>New Buffet Session (selected restaurant)</Typography>
+              <Grid container spacing={2} alignItems="center">
+                <Grid item xs={12} md={3}>
+                  <TextField
+                    required fullWidth size="small" label="Session Name"
+                    value={buffetSessionForm.name}
+                    onChange={(e) => setBuffetSessionForm({ ...buffetSessionForm, name: e.target.value })}
+                  />
+                </Grid>
+                <Grid item xs={6} md={2}>
+                  <TextField
+                    required fullWidth size="small" type="date" label="Date"
+                    InputLabelProps={{ shrink: true }}
+                    value={buffetSessionForm.date}
+                    onChange={(e) => setBuffetSessionForm({ ...buffetSessionForm, date: e.target.value })}
+                  />
+                </Grid>
+                <Grid item xs={6} md={1}>
+                  <TextField
+                    required fullWidth size="small" type="time" label="Start"
+                    InputLabelProps={{ shrink: true }}
+                    value={buffetSessionForm.start_time}
+                    onChange={(e) => setBuffetSessionForm({ ...buffetSessionForm, start_time: e.target.value })}
+                  />
+                </Grid>
+                <Grid item xs={6} md={1}>
+                  <TextField
+                    required fullWidth size="small" type="time" label="End"
+                    InputLabelProps={{ shrink: true }}
+                    value={buffetSessionForm.end_time}
+                    onChange={(e) => setBuffetSessionForm({ ...buffetSessionForm, end_time: e.target.value })}
+                  />
+                </Grid>
+                <Grid item xs={6} md={1}>
+                  <TextField
+                    required fullWidth size="small" type="number" label="Price"
+                    inputProps={{ min: 0, step: '0.01' }}
+                    value={buffetSessionForm.price_per_person}
+                    onChange={(e) => setBuffetSessionForm({ ...buffetSessionForm, price_per_person: e.target.value })}
+                  />
+                </Grid>
+                <Grid item xs={6} md={1}>
+                  <TextField
+                    required fullWidth size="small" type="number" label="Capacity"
+                    inputProps={{ min: 1 }}
+                    value={buffetSessionForm.capacity}
+                    onChange={(e) => setBuffetSessionForm({ ...buffetSessionForm, capacity: e.target.value })}
+                  />
+                </Grid>
+                <Grid item xs={12} md={3}>
+                  <TextField
+                    fullWidth size="small" label="Description"
+                    value={buffetSessionForm.description}
+                    onChange={(e) => setBuffetSessionForm({ ...buffetSessionForm, description: e.target.value })}
+                  />
+                </Grid>
+                <Grid item xs={12}>
+                  <Button type="submit" variant="contained">Create Session</Button>
+                </Grid>
+              </Grid>
+            </Paper>
+          )}
+
+          <Grid container spacing={2}>
+            <Grid item xs={12} lg={5}>
+              <Paper sx={{ p: 2 }}>
+                <Typography variant="h6" gutterBottom>Buffet Sessions</Typography>
+                {buffetSessions.length === 0 ? (
+                  <Typography color="text.secondary">No buffet sessions for this restaurant.</Typography>
+                ) : buffetSessions.map((session) => (
+                  <Box key={session.id} sx={{ py: 1, borderBottom: '1px solid #eee' }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Box>
+                        <Typography fontWeight={600}>{session.name}</Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {session.date} · {session.start_time?.slice(0, 5)}–{session.end_time?.slice(0, 5)}
+                          {' '}· £{session.price_per_person} · {session.seats_reserved}/{session.capacity} reserved
+                        </Typography>
+                      </Box>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <Chip size="small" label={session.is_active ? 'active' : 'inactive'} color={session.is_active ? 'success' : 'default'} />
+                        {canManageConfig && (
+                          <IconButton size="small" color="error" onClick={() => handleDeleteBuffetSession(session)}>
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        )}
+                      </Box>
+                    </Box>
+                  </Box>
+                ))}
+              </Paper>
+            </Grid>
+            <Grid item xs={12} lg={7}>
+              <Paper sx={{ p: 2 }}>
+                <Typography variant="h6" gutterBottom>Buffet Reservations</Typography>
+                <TableContainer>
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Reference</TableCell>
+                        <TableCell>Session</TableCell>
+                        <TableCell>Guest / Booking</TableCell>
+                        <TableCell>Guests</TableCell>
+                        <TableCell>Total</TableCell>
+                        <TableCell>Status</TableCell>
+                        <TableCell>Payment</TableCell>
+                        <TableCell align="right">Actions</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {visibleBuffetBookings.map((buffetBooking) => (
+                        <TableRow key={buffetBooking.id} hover>
+                          <TableCell>{buffetBooking.booking_reference}</TableCell>
+                          <TableCell>
+                            {buffetBooking.session_name}
+                            <Typography variant="caption" display="block" color="text.secondary">
+                              {buffetBooking.restaurant_name}
+                            </Typography>
+                          </TableCell>
+                          <TableCell>
+                            {buffetBooking.guest_name || '—'}
+                            <Typography variant="caption" display="block" color="text.secondary">
+                              {buffetBooking.booking_reference || '—'}
+                            </Typography>
+                          </TableCell>
+                          <TableCell>{buffetBooking.guests_count}</TableCell>
+                          <TableCell>£{buffetBooking.total_price}</TableCell>
+                          <TableCell><Chip size="small" label={buffetBooking.status} /></TableCell>
+                          <TableCell>
+                            <Chip
+                              size="small"
+                              label={buffetBooking.payment_status}
+                              color={buffetBooking.payment_status === 'paid' ? 'success' : 'default'}
+                            />
+                          </TableCell>
+                          <TableCell align="right">
+                            <Box sx={{ display: 'flex', gap: 0.5, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                              {isStaffRole && buffetBooking.status === 'reserved' && (
+                                <Button size="small" variant="outlined" onClick={() => handleBuffetAction(buffetBooking, 'confirm')}>
+                                  confirm
+                                </Button>
+                              )}
+                              {isStaffRole && ['reserved', 'confirmed'].includes(buffetBooking.status) && (
+                                <Button size="small" variant="outlined" onClick={() => handleBuffetAction(buffetBooking, 'check_in')}>
+                                  check_in
+                                </Button>
+                              )}
+                              {isStaffRole && buffetBooking.status === 'checked_in' && (
+                                <Button size="small" variant="contained" onClick={() => handleBuffetAction(buffetBooking, 'complete')}>
+                                  complete
+                                </Button>
+                              )}
+                              {isStaffRole && ['reserved', 'confirmed'].includes(buffetBooking.status) && (
+                                <Button size="small" variant="outlined" onClick={() => handleBuffetAction(buffetBooking, 'no_show')}>
+                                  no_show
+                                </Button>
+                              )}
+                              {isStaffRole && buffetBooking.payment_status === 'unpaid'
+                                && buffetBooking.booking && Number(buffetBooking.total_price) > 0
+                                && !['cancelled', 'no_show'].includes(buffetBooking.status) && (
+                                <Button size="small" variant="contained" onClick={() => handleBuffetAction(buffetBooking, 'charge_to_booking')}>
+                                  charge
+                                </Button>
+                              )}
+                              {['reserved', 'confirmed'].includes(buffetBooking.status)
+                                && (isStaffRole || buffetBooking.payment_status === 'unpaid') && (
+                                <Button size="small" color="error" variant="outlined" onClick={() => handleBuffetAction(buffetBooking, 'cancel')}>
+                                  cancel
+                                </Button>
+                              )}
+                            </Box>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                      {visibleBuffetBookings.length === 0 && (
+                        <TableRow>
+                          <TableCell colSpan={8}>
+                            <Typography color="text.secondary">No buffet reservations yet.</Typography>
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </Paper>
+            </Grid>
+          </Grid>
+        </>
+      )}
+
+      {tab === 3 && canManageConfig && (
         <Grid container spacing={2}>
           <Grid item xs={12} md={5}>
             <Paper component="form" onSubmit={handleCreateRestaurant} sx={{ p: 2 }}>

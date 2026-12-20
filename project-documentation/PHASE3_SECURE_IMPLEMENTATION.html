@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>المرحلة الثالثة - البرمجة الآمنة</title>
+<style>@page{size:A4;margin:12mm}body{font-family:Arial;color:#1c2733;line-height:1.5}h1{color:#07598c;border-bottom:4px solid #0b77b9;padding-bottom:8px}h2{color:#0b77b9;border-right:5px solid #0b77b9;padding-right:8px;margin-top:20px}table{width:100%;border-collapse:collapse;font-size:8.5pt;margin:8px 0}th{background:#0b77b9;color:#fff;padding:6px;border:1px solid #cbd4dc}td{border:1px solid #cbd4dc;padding:5px;vertical-align:top}tr:nth-child(even) td{background:#f6f8fa}.ok{color:#16734a;font-weight:bold}.partial{color:#9a5d10;font-weight:bold}.code{direction:ltr;text-align:left;font-family:monospace;background:#f2f4f6;padding:2px}.page{page-break-before:always}</style></head>
+<body>
+<h1>المرحلة الثالثة: التطوير والبرمجة الآمنة</h1>
+<p><b>Secure Implementation — Phase 3</b><br>التحديث: 2026-12-20</p>
+<h2>1. بيئة التطوير والتقنيات</h2>
+<table><tr><th>المكوّن</th><th>الاختيار</th><th>الضابط الأمني</th></tr>
+<tr><td>Backend</td><td>Django 5.2 + DRF + JWT</td><td>ORM، Validation، middleware، CSRF، RBAC وخدمات المصادقة</td></tr>
+<tr><td>Frontend</td><td>React 19 + Vite + MUI</td><td>Escaping، CSP، فصل الواجهة، عدم افتراض نجاح العميل</td></tr>
+<tr><td>البيانات</td><td>PostgreSQL 15</td><td>Transactions، Constraints، Row Locks، تشفير حقول حساسة</td></tr>
+<tr><td>الكاش والمهام</td><td>Redis 7 + Celery</td><td>قفل محاولات، broker، شبكات داخلية، لا منفذ إنتاج مباشر</td></tr>
+<tr><td>التغليف والنشر</td><td>Docker Compose + nginx + Gunicorn</td><td>Non-root، read-only، dropped capabilities، TLS وedge/internal isolation</td></tr>
+<tr><td>Kubernetes</td><td>اختياري</td><td>يتطلب NetworkPolicy، Pod Security، HPA وSecret Manager في بيئة لاحقة</td></tr></table>
+
+<h2>2. OWASP Top 10 - التغطية والتنفيذ</h2>
+<table>
+<tr><th>الفئة</th><th>التطبيق في المشروع</th><th>الحالة</th></tr>
+<tr><td>Broken Access Control / IDOR</td><td>RBAC للأدوار، <span class="code">HasModuleRole</span>، عزل الفندق، ملكية الكائن، حقول read-only واختبارات cross-user/cross-hotel.</td><td class="ok">منفذ</td></tr>
+<tr><td>Cryptographic Failures</td><td>TLS 1.2/1.3 وHSTS، Fernet للحقول الحساسة، Argon2id، مفاتيح من البيئة، وعدم تخزين PAN/CVV.</td><td class="ok">منفذ تقنياً</td></tr>
+<tr><td>Injection</td><td>Django ORM والاستعلامات المعيارية وDRF validation؛ لا تنفيذ أوامر OS من مدخلات المستخدم.</td><td class="ok">منفذ بالتصميم</td></tr>
+<tr><td>Insecure Design</td><td>حساب الأسعار خادمياً، معاملات ذرية، حالات/آلات حالة، أقل صلاحية، آليات Secure Fail ورسائل عامة.</td><td class="ok">منفذ</td></tr>
+<tr><td>Security Misconfiguration</td><td><span class="code">DEBUG=False</span> افتراضياً، مفاتيح إلزامية، CORS allow-list، CSRF، security headers، حسابات seed آمنة بلا كلمات ثابتة.</td><td class="ok">منفذ؛ secrets production متبقية تشغيلياً</td></tr>
+<tr><td>Vulnerable Components</td><td>pip-audit، npm audit، Bandit، OWASP Dependency-Check وZAP في CI؛ تحديثات اعتماديات منشور.</td><td class="partial">جزئي؛ SBOM وتوقيع البناء مطلوبان</td></tr>
+<tr><td>Authentication Failures</td><td>MFA للطاقم، JWT قصير، refresh rotation/blacklist، قفل حساب 5/15، سياسة كلمة مرور وemail verification.</td><td class="ok">منفذ؛ MFA guest اختياري</td></tr>
+<tr><td>Integrity Failures</td><td>توقيع HMAC لـWebhook، Idempotency، Adapter موحد وعدم قبول مزود/فئة من مدخلات المستخدم.</td><td class="ok">منفذ</td></tr>
+<tr><td>Logging and Monitoring</td><td>AuditLog، LoginAuditLog، LockEvent، SecurityAlert، security JSON logger وhealth/monitoring API.</td><td class="partial">منفذ داخلياً؛ SIEM خارجي مطلوب</td></tr>
+<tr><td>SSRF</td><td>لا عنوان خارجي من مدخلات العميل؛ Stripe URL ثابت HTTPS؛ مزودات من registry الخادمي؛ timeout ورسائل عامة.</td><td class="partial">جزئي؛ domain allow-list تشغيلي مطلوب</td></tr>
+</table>
+
+<div class="page"></div>
+<h2>3. الضوابط الخاصة بالنظام الفندقي</h2>
+<h3>أ. منع التلاعب بالمدفوعات</h3>
+<ul>
+<li>الأسعار والإجماليات تُعاد من الخادم وقاعدة البيانات، وليست حقولاً يرسلها العميل كمصدر حقيقة.</li>
+<li>Stripe Hosted Checkout اختياري ولا يمرر PAN/CVV إلى التطبيق.</li>
+<li>Webhook يتحقق من التوقيع، raw body، نافذة 300 ثانية وGatewayEvent لمنع replay.</li>
+<li>مبلغ الدفع والعملة والمرجع والـoutstanding balance تُتحقق قبل الدفع والاسترداد.</li>
+<li>اعتماد PCI DSS الكامل/SAQ-A مسؤولية المشغّل وتوثيق موفّر الدفع.</li>
+</ul>
+
+<h3>ب. منع التملص من دفع الخدمات</h3>
+<ul>
+<li>كل charge إضافي مرتبط بـBooking وsource_type/source_id لسبب الفاتورة.</li>
+<li>إلغاء الطلب أو الخدمة يعكس charge والـInvoiceItem ويكتب AuditLog.</li>
+<li>خروج النزيل يتحقق من حالة الحجز والمستحقات ويمنع الخروج مع فاتورة مستحقة.</li>
+<li>الحساب المعلق يرسل تنبيهاً آلياً وإشعاراً أمنياً في التطبيق.</li>
+</ul>
+
+<h3>ج. حماية أبواب الفندق الإلكترونية</h3>
+<ul>
+<li>اعتماديات PIN/mobile key/card لها valid_from/valid_until وصلاحية محددة.</li>
+<li>رمز الاعتماد مشفر عبر EncryptedCharField، ومفاتيح الاعتماد لا تُسجل نصياً.</li>
+<li>issue/revoke/rotate/unlock وaccess denied/tamper/battery_low تُسجل في LockEvent وAuditLog.</li>
+<li>جميع اعتمادات الحجز تُلغى عند check-out/cancel/no-show.</li>
+<li>QR أو NFC يمكن إضافتهما كـcredential type عبر Provider موحد مع رمز قصير العمر وتوقيع مزوّد حقيقي.</li>
+</ul>
+
+<h2>4. إدارة الأسرار</h2>
+<table><tr><th>البند</th><th>التنفيذ</th></tr>
+<tr><td>المفاتيح</td><td><span class="code">SECRET_KEY</span> و<span class="code">FIELD_ENCRYPTION_KEY</span> إلزاميان للإنتاج؛ JWT ومفاتيح Stripe وSMTP من البيئة.</td></tr>
+<tr><td>التخزين</td><td>لا مفاتيح في الكود أو Git أو Docker layers؛ Vault/AWS Secrets Manager مطلوب للإنتاج الحقيقي.</td></tr>
+<tr><td>البيئات</td><td>مفاتيح منفصلة لكل بيئة؛ تدوير دوري وفوري عند الاشتباه أو التسريب.</td></tr>
+<tr><td>النسخ الاحتياطي</td><td>تشغيل PostgreSQL backup مشفّر؛ اختبارات استعادة واحتفاظ موثقة.</td></tr></table>
+
+<h2>5. API Security</h2>
+<table><tr><th>المتطلب</th><th>الحالة والتطبيق</th></tr>
+<tr><td>OAuth 2.0</td><td class="partial">غير مطبق كخادم تفويض حاليًا؛ المشروع يستخدم JWT Bearer للعمليات الداخلية. يُضاف OAuth2 authorization server عند وجود third-party API أو PKCE/M2M.</td></tr>
+<tr><td>JWT</td><td>Access 15 دقيقة، Refresh 7 أيام، rotation وblacklist، تسجيل logout، توقيع منفصل اختياريًا.</td></tr>
+<tr><td>Rate limiting</td><td>Anon 60/min؛ User 300/min؛ Auth 10/min؛ Sensitive 30/min؛ nginx 30 r/s مع burst؛ account lockout 5/15.</td></tr>
+<tr><td>Input validation</td><td>DRF serializers وmodel fields وcross-field checks وrange/enum/state validation على الخادم.</td></tr>
+<tr><td>HTTPS</td><td>HTTP→HTTPS، TLS 1.2/1.3، HSTS، security headers، CORS وCSRF allow-list.</td></tr></table>
+
+<h2>6. قيود قاعدة البيانات وقواعد Secure by Default</h2>
+<ul>
+<li>CheckConstraints لحماية القيم والسعة والبطارية والنسب المتاحة.</li>
+<li>UniqueConstraints لمنع تكرار السجلات/المدفوعات؛ <span class="code">select_for_update</span> للعمليات المالية والمخزون والحجز.</li>
+<li>تدقيق API للسجلات read-only للأدمن.</li>
+<li>متبقي دفاعي: trigger يمنع تعديل/حذف AuditLog، وأدوار DB منفصلة للنظام والمشرف، وDB constraints للحالات والقيم المالية.</li>
+</ul>
+
+<h2>7. معايير القبول</h2>
+<table><tr><th>المعيار</th><th>الدليل</th><th>الحالة</th></tr>
+<tr><td>OWASP Top 10 مربوط بضوابط ودليل</td><td>هذه الوثيقة وSECURITY_REQUIREMENTS وSECURITY_TESTING</td><td class="ok">مكتمل توثيقياً</td></tr>
+<tr><td>RBAC وIDOR</td><td>اختبارات cross-user/cross-hotel</td><td class="ok">منفذ ومختبر</td></tr>
+<tr><td>Payment/Invoice tampering</td><td>payment/pricing/promo tests</td><td class="ok">منفذ ومختبر</td></tr>
+<tr><td>Forced checkout guard</td><td>Booking + Invoice balance logic</td><td class="partial">تطبيق المنطق مطلوب/مراجعته مستمرّة</td></tr>
+<tr><td>Door credential revoke</td><td>room_access and checkout tests</td><td class="ok">منفذ</td></tr>
+<tr><td>Secrets وlogging وCI</td><td>settings، .env، Docker، CI workflows</td><td class="partial">منفذ جزئياً تشغيلياً</td></tr></table>
+
+<h2>المراجع</h2>
+<p><span class="code">SECURITY_REQUIREMENTS_AR.md</span> — <span class="code">SECURITY_ARCHITECTURE.md</span> — <span class="code">PHASE2_SECURE_DESIGN_THREAT_MODEL.md</span> — <span class="code">PCI_DSS_COMPLIANCE.md</span> — <span class="code">OWASP_COMPLIANCE.md</span> — <span class="code">SECURITY_TESTING.md</span></p>
+</body></html>

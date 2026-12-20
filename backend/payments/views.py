@@ -1182,6 +1182,45 @@ class SavedCardViewSet(viewsets.ModelViewSet):
 
 
 
+def _raise_webhook_failure_alert(
+    request, provider, reason, *, payment=None, event_id=''
+):
+    """Emit an audited security alert for suspicious/failed webhook activity."""
+    try:
+        from core.alerts import raise_security_alert
+
+        metadata = {'provider': provider, 'reason': reason}
+        if event_id:
+            metadata['event_id'] = event_id
+        hotel = None
+        related_user = None
+        message = f'Payment provider webhook failure ({provider}): {reason}.'
+        if payment is not None:
+            metadata.update({
+                'payment_reference': payment.payment_reference,
+                'payment_id': payment.id,
+            })
+            hotel = payment.booking.hotel if payment.booking_id else None
+            related_user = payment.booking.user if payment.booking_id else None
+            message = (
+                f'Payment {payment.payment_reference} failed via '
+                f'{provider} webhook ({reason}).'
+            )
+        raise_security_alert(
+            title='Payment Webhook Failure',
+            message=message,
+            category='payment',
+            severity='warning',
+            hotel=hotel,
+            source='payments.webhook',
+            metadata=metadata,
+            related_user=related_user,
+            request=request,
+        )
+    except Exception:
+        pass
+
+
 class GatewayWebhookView(APIView):
     """Receive provider callbacks; payment settlement requires a verified event."""
 
@@ -1209,6 +1248,9 @@ class GatewayWebhookView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
         except Exception:
+            _raise_webhook_failure_alert(
+                request, provider, 'signature_verification_failed'
+            )
             return Response(
                 {'detail': 'Webhook signature verification failed.'},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -1329,6 +1371,10 @@ class GatewayWebhookView(APIView):
                 payment.save(update_fields=['status', 'gateway_response', 'updated_at'])
                 gateway_event.processed_at = timezone.now()
                 gateway_event.save(update_fields=['processed_at'])
+                _raise_webhook_failure_alert(
+                    request, provider, 'provider_reported_failure',
+                    payment=payment, event_id=event_id,
+                )
                 return Response({'detail': 'Payment failure recorded.'}, status=status.HTTP_200_OK)
 
             if invoice is not None:

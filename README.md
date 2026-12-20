@@ -180,6 +180,67 @@ docker-compose exec backend python manage.py createsuperuser
 
 ---
 
+## 💻 Local Development (without Docker)
+
+Use this path when Docker/PostgreSQL/Redis are not available. It uses SQLite for
+storage and the in-process cache (development only — never in production).
+
+### Backend
+
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+# Local dev environment file (already gitignored)
+cat > .env <<'EOF'
+DEBUG=True
+SECRET_KEY=local-dev-only-change-me
+ALLOWED_HOSTS=localhost,127.0.0.1,testserver
+CORS_ALLOWED_ORIGINS=http://localhost:5173
+CSRF_TRUSTED_ORIGINS=http://localhost:5173
+FRONTEND_URL=http://localhost:5173
+DB_ENGINE=django.db.backends.sqlite3
+RDS_DB_NAME=db.sqlite3
+USE_LOCMEM_CACHE=True
+EMAIL_BACKEND=django.core.mail.backends.console.EmailBackend
+SEED_ADMIN_PASSWORD=Admin@12345
+SEED_MANAGER_PASSWORD=Manager@12345
+SEED_STAFF_PASSWORD=Staff@12345
+SEED_GUEST_PASSWORD=Guest@12345
+EOF
+
+python manage.py migrate
+python manage.py seed_data      # optional demo data (hotels, rooms, bookings, users)
+python manage.py runserver 0.0.0.0:8000
+```
+
+### Frontend
+
+```bash
+cd frontend
+cp .env.example .env            # VITE_API_BASE_URL=http://localhost:8000
+npm install
+npm run dev                     # http://localhost:5173
+```
+
+Vite proxies `/api`, `/auth` and `/media` to `http://127.0.0.1:8000`.
+
+### Demo accounts created by `seed_data`
+
+| Role | Username | Password (from `.env` above) |
+|------|----------|------------------------------|
+| Admin | `admin` | `Admin@12345` |
+| Manager | `manager` | `Manager@12345` |
+| Staff | `staff` | `Staff@12345` |
+| Guest | `guest` | `Guest@12345` |
+
+Change these values if the app is reachable by anyone else. Emails (verification,
+password reset, invoices) are printed to the backend console.
+
+---
+
 ## 🐳 Docker Commands
 
 ### Service Management
@@ -300,6 +361,14 @@ GET    /api/reports/revenue/
 - Comprehensive audit logging for sensitive operations
 - CORS configuration for secure cross-origin requests
 - Role-based access control (RBAC)
+
+### Phase 1 Security Planning Deliverable
+
+The doctor-review deliverable for the Security Planning & Requirements phase is documented in [`project-documentation/PHASE1_SECURITY_REQUIREMENTS.md`](project-documentation/PHASE1_SECURITY_REQUIREMENTS.md). It includes the critical-assets inventory, CIA analysis, functional/non-functional requirements, stakeholder analysis, threat sources, trust boundaries, compliance scope and residual risks. Arabic detailed evidence is available in [`project-documentation/SECURITY_REQUIREMENTS_AR.md`](project-documentation/SECURITY_REQUIREMENTS_AR.md).
+
+### Phase 2 Secure Design & Threat Modeling Deliverable
+
+The doctor-review deliverable for Secure Design and Threat Modeling is documented in [`project-documentation/PHASE2_SECURE_DESIGN_THREAT_MODEL.md`](project-documentation/PHASE2_SECURE_DESIGN_THREAT_MODEL.md). It includes the high-level architecture, DFD, network architecture, firewall rules, STRIDE threat register, Microsoft Threat Modeling Tool instructions, design-pattern evidence and the PDF report.
 
 ---
 

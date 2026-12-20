@@ -72,6 +72,8 @@ import Settings from './pages/settings/Settings';
 import RestaurantPOS from './pages/restaurants/RestaurantPOS';
 import GuestServicesPage from './pages/guest-services/GuestServicesPage';
 import StaffScheduling from './pages/staff/StaffScheduling';
+import SmartLocksPage from './pages/staff/SmartLocksPage';
+import SecurityCenter from './pages/security/SecurityCenter';
 import AuditLogs from './pages/admin/AuditLogs';
 
 // Profile Route Guard - redirects staff/manager/admin to settings
@@ -368,6 +370,26 @@ function App() {
                 element={
                   <ProtectedRoute allowedRoles={['admin', 'manager', 'staff']}>
                     <GuestServicesPage />
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Smart Locks & Room Access (Staff/Manager/Admin) */}
+              <Route
+                path="/staff/smart-locks"
+                element={
+                  <ProtectedRoute allowedRoles={['admin', 'manager', 'staff']}>
+                    <SmartLocksPage />
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Security Center (Manager/Admin) */}
+              <Route
+                path="/security"
+                element={
+                  <ProtectedRoute allowedRoles={['admin', 'manager']}>
+                    <SecurityCenter />
                   </ProtectedRoute>
                 }
               />

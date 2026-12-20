@@ -125,6 +125,7 @@ class LoginAPIView(APIView):
     """
     permission_classes = [AllowAny]
     serializer_class = UserLoginSerializer
+    throttle_scope = 'auth'
 
     def post(self, request):
         serializer = UserLoginSerializer(data=request.data)
@@ -255,6 +256,28 @@ class LoginAPIView(APIView):
 
                 # Audit log: account locked
                 AuditLogger.log_account_locked(request, username, failed_attempts=attempt_result['attempts'])
+
+                # Security alert: surface lockout to administrators in real time.
+                try:
+                    from core.alerts import raise_security_alert
+                    raise_security_alert(
+                        title='Account Lockout Triggered',
+                        message=(
+                            f'Account {username} was locked after '
+                            f'{attempt_result["attempts"]} failed login attempts.'
+                        ),
+                        category='auth',
+                        severity='warning',
+                        source='authentication.login',
+                        metadata={
+                            'username': username,
+                            'failed_attempts': attempt_result['attempts'],
+                        },
+                        related_user=user,
+                        request=request,
+                    )
+                except Exception:
+                    pass
 
                 return Response(
                     {

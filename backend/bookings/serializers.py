@@ -1052,3 +1052,87 @@ class OrderCreateSerializer(serializers.Serializer):
             order.total_amount = total_order_amount
             order.save(update_fields=['total_amount'])
         return order
+
+
+from .models import PromoCode
+
+
+class PromoCodeSerializer(serializers.ModelSerializer):
+    hotel_name = serializers.CharField(source='hotel.name', read_only=True, allow_null=True)
+    discount_type_display = serializers.CharField(
+        source='get_discount_type_display', read_only=True
+    )
+    redemption_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PromoCode
+        fields = [
+            'id', 'code', 'description', 'hotel', 'hotel_name',
+            'discount_type', 'discount_type_display', 'discount_value',
+            'max_discount', 'minimum_booking_amount', 'starts_at', 'expires_at',
+            'usage_limit', 'usage_limit_per_user', 'is_active',
+            'redemption_count', 'created_at', 'updated_at',
+        ]
+        read_only_fields = ['created_at', 'updated_at', 'redemption_count']
+
+    def get_redemption_count(self, obj):
+        return obj.redemptions.count()
+
+    def validate_code(self, value):
+        code = (value or '').strip().upper()
+        if not code:
+            raise serializers.ValidationError('Promo code is required.')
+        qs = PromoCode.objects.filter(code__iexact=code)
+        if self.instance is not None:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError('A promotion with this code already exists.')
+        return code
+
+    def validate(self, attrs):
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        from core.permissions import can_manage_hotel, is_admin, is_manager
+        hotel = attrs.get('hotel', getattr(self.instance, 'hotel', None))
+        if user is not None and not is_admin(user):
+            if not is_manager(user):
+                raise serializers.ValidationError(
+                    {'detail': 'Manager or administrator access required.'}
+                )
+            if hotel is None or not can_manage_hotel(user, hotel):
+                raise serializers.ValidationError(
+                    {'hotel': 'Managers must select a hotel they manage.'}
+                )
+            if self.instance is not None and self.instance.hotel_id != hotel.id:
+                raise serializers.ValidationError(
+                    {'hotel': 'A promotion cannot be moved to another hotel.'}
+                )
+        discount_type = attrs.get(
+            'discount_type', getattr(self.instance, 'discount_type', 'percentage')
+        )
+        discount_value = attrs.get(
+            'discount_value',
+            getattr(self.instance, 'discount_value', Decimal('0')),
+        )
+        if discount_value is not None and discount_value <= 0:
+            raise serializers.ValidationError(
+                {'discount_value': 'Discount value must be positive.'}
+            )
+        if discount_type == 'percentage' and discount_value is not None and discount_value > 100:
+            raise serializers.ValidationError(
+                {'discount_value': 'Percentage discount cannot exceed 100.'}
+            )
+        starts_at = attrs.get('starts_at', getattr(self.instance, 'starts_at', None))
+        expires_at = attrs.get('expires_at', getattr(self.instance, 'expires_at', None))
+        if starts_at and expires_at and expires_at <= starts_at:
+            raise serializers.ValidationError(
+                {'expires_at': 'Expiry must be after the start date.'}
+            )
+        max_discount = attrs.get(
+            'max_discount', getattr(self.instance, 'max_discount', None)
+        )
+        if max_discount is not None and max_discount <= 0:
+            raise serializers.ValidationError(
+                {'max_discount': 'Maximum discount must be positive.'}
+            )
+        return attrs

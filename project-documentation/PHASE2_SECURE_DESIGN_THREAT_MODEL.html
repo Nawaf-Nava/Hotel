@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>المرحلة الثانية - التصميم الآمن ونمذجة التهديدات</title>
+<style>
+@page { size: A4; margin: 14mm 12mm; }
+body { font-family: Arial, sans-serif; color:#17212b; line-height:1.55; margin:0; }
+header { border-bottom:4px solid #0b6bcb; margin-bottom:16px; padding-bottom:10px; }
+h1 { color:#0b4f8a; margin:0 0 4px; font-size:24pt; }
+h2 { color:#0b6bcb; border-right:5px solid #0b6bcb; padding-right:8px; margin-top:24px; font-size:17pt; }
+h3 { color:#234; margin-top:14px; }
+.meta { color:#667; font-size:10pt; }
+.section { page-break-inside:avoid; }
+.arch { display:flex; flex-direction:column; align-items:center; gap:8px; margin:12px 0; }
+.row { display:flex; justify-content:center; gap:8px; flex-wrap:wrap; width:100%; }
+.box { border:1.5px solid #1d77bd; border-radius:8px; padding:8px 10px; background:#eff7ff; text-align:center; min-width:145px; }
+.box.green { border-color:#27835b; background:#effaf4; }
+.box.orange { border-color:#bd7724; background:#fff8e9; }
+.arrow { color:#6a7783; font-weight:bold; }
+table { width:100%; border-collapse:collapse; margin:8px 0 14px; font-size:8.6pt; }
+th { background:#0b6bcb; color:white; padding:6px; border:1px solid #ddd; }
+td { border:1px solid #cbd4dc; padding:5px 6px; vertical-align:top; }
+tr:nth-child(even) td { background:#f7f9fb; }
+.small { font-size:8pt; }
+.badge { display:inline-block; border-radius:12px; padding:2px 7px; background:#e8f2fb; color:#0b5a9a; }
+ul { margin-top:4px; }
+footer { position:fixed; bottom:-10mm; left:0; right:0; text-align:center; color:#778; font-size:8pt; }
+.page-break { page-break-before:always; }
+</style>
+</header>
+</head>
+<body>
+<footer>المرحلة الثانية — التصميم الآمن ونمذجة التهديدات | 2026-12-20</footer>
+<header>
+  <h1>المرحلة الثانية: التصميم الآمن ونمذجة التهديدات</h1>
+  <div class="meta">Secure Design &amp; Threat Modeling — Phase 2</div>
+  <div class="meta">نظام إدارة فنادق: React + Django REST + PostgreSQL + Redis + Celery + Docker</div>
+</header>
+
+<h2>1. المخطط المعماري الكلي — High-Level Architecture</h2>
+<div class="arch">
+  <div class="row">
+    <div class="box">النزلاء</div><div class="box">الموظفون</div><div class="box">مديرو الفنادق</div><div class="box">مسؤول النظام</div>
+  </div>
+  <div class="arrow">▼ HTTPS / TLS 1.2–1.3 ▼</div>
+  <div class="row">
+    <div class="box orange">Edge Nginx<br>DMZ / TLS / Rate limit / HSTS</div>
+  </div>
+  <div class="arrow">↕ Proxy آمن ↕</div>
+  <div class="row">
+    <div class="box">Frontend nginx + React</div>
+    <div class="box">Gunicorn + Django REST</div>
+  </div>
+  <div class="arrow">▼ Authentication / Authorization / Validation / Services ▼</div>
+  <div class="row">
+    <div class="box">JWT / 2FA / RBAC</div><div class="box">Bookings / Payments / Services</div><div class="box">Celery Worker / Beat</div>
+  </div>
+  <div class="arrow">▼ Django ORM / Internal networks ▼</div>
+  <div class="row">
+    <div class="box green">PostgreSQL 15</div><div class="box green">Redis 7</div>
+  </div>
+  <div class="arrow">خدمات خارجية موثوقة جزئياً</div>
+  <div class="row">
+    <div class="box orange">Stripe Hosted Checkout</div><div class="box orange">مزود البريد SMTP</div><div class="box orange">مزود الأقفال الذكية</div>
+  </div>
+</div>
+
+<h3>توزيع الطبقات وDefense in Depth</h3>
+<table>
+<tr><th>الطبقة</th><th>المكونات</th><th>الضوابط الأمنية الرئيسية</th></tr>
+<tr><td>Presentation</td><td>React، Axios، Frontend nginx</td><td>CSP، React escaping، security headers، عدم الاعتماد على تحقق الواجهة</td></tr>
+<tr><td>Business Logic</td><td>Django views/serializers/services</td><td>JWT، RBAC، عزل الفندق، ملكية الكائن، validation وحالات مالية صارمة</td></tr>
+<tr><td>Data Access</td><td>Django ORM، PostgreSQL، Redis</td><td>ORM، معاملات ذرية، row locks، تشفير الحقول، عدم نشر المنافذ</td></tr>
+<tr><td>Security Services</td><td>Authentication، AuditLog، alerts، throttling</td><td>قفل الحساب، 2FA، تدقيق، تنبيهات، مراقبة وصحة الحاويات</td></tr>
+</table>
+
+<h3>حدود الفصل الأمني</h3>
+<table class="small">
+<tr><th>الحد</th><th>الجانب غير الموثوق</th><th>الجانب الموثوق</th><th>الضابط</th></tr>
+<tr><td>Internet → Edge</td><td>المستخدمون والطلبات الخارجية</td><td>Nginx / DMZ</td><td>TLS، Firewall، rate limit، HSTS، security headers</td></tr>
+<tr><td>Browser → API</td><td>React وبيانات المدخلات</td><td>Django API</td><td>JWT، RBAC، CSRF، validation، object ownership</td></tr>
+<tr><td>Backend → Data</td><td>طلبات التطبيق</td><td>PostgreSQL وRedis</td><td>شبكة internal، أسرار بيئة، ORM، صلاحيات DB محددة</td></tr>
+<tr><td>Application → Third-party</td><td>مزود خارجي</td><td>Adapter</td><td>HTTPS، HMAC، مفاتيح سرية، منع PAN/CVV، allow-list المزودات</td></tr>
+<tr><td>CI/CD → Production</td><td>خط البناء والتبعيات</td><td>بيئة النشر</td><td>Secret Manager، مراجعة نشر، فحص اعتمادات وصور، approvals</td></tr>
+</table>
+
+<div class="page-break"></div>
+<h2>2. مخطط تدفق البيانات — DFD</h2>
+<div class="arch">
+  <div class="row"><div class="box">النزيل / الموظف</div><div class="box orange">Edge Nginx</div><div class="box">Django REST API</div></div>
+  <div class="arrow">▼ تدفقات البيانات الحساسة ▼</div>
+  <div class="row"><div class="box green">PostgreSQL</div><div class="box green">Redis</div><div class="box orange">Stripe / SMTP / Lock Provider</div></div>
+  <div class="arrow">▼ أحداث التدقيق والتنبيهات ▼</div>
+  <div class="row"><div class="box">AuditLog</div><div class="box">JSON Security Logs / SIEM</div></div>
+</div>
+
+<table>
+<tr><th>التدفق</th><th>البيانات الحساسة</th><th>نقطة التشفير/الحماية</th><th>التحقق والمصادقة</th></tr>
+<tr><td>متصفح ← Edge</td><td>اعتمادات، PII، حجوزات، طلبات</td><td>TLS 1.2/1.3، HSTS، CSP، حدود حجم الطلب</td><td>JWT، 2FA للطاقم، CSRF/session حيث ينطبق</td></tr>
+<tr><td>Django ← PostgreSQL</td><td>PII، مالي، كلمة مرور هاش، أسرار 2FA، التدقيق</td><td>Fernet للحقول الحساسة؛ شبكة internal؛ TLS</td><td>Django ORM، صلاحيات DB، معاملات وأقفال صفوف</td></tr>
+<tr><td>Django ← Redis</td><td>محاولات الدخول، blacklist، كاش وقفل Celery</td><td>شبكة internal ومفاتيح Redis محمية</td><td>مفاتيح خدمات منفصلة، لا بيانات بطاقات في الكاش</td></tr>
+<tr><td>Django → Stripe</td><td>المبلغ، العملة، مرجع الدفع فقط</td><td>HTTPS، Hosted Checkout، أسرار بيئة، لا PAN/CVV</td><td>Webhook HMAC، Idempotency، نافذة 300 ثانية</td></tr>
+<tr><td>Stripe → Django</td><td>event ID، حالة الدفع، مرجع ومعاملة</td><td>HTTPS وتحقق التوقيع على raw body</td><td>GatewayEvent ومنع التكرار والتحقق من المبلغ والمرجع</td></tr>
+<tr><td>Django → SMTP/Locks</td><td>بريد، رمز تحقق، رمز غرفة أو أمر مزود</td><td>SMTP TLS/HTTPS؛ رموز مشفرة وزمنية</td><td>صلاحية RBAC ونطاق الفندق وحالة الحجز النشطة</td></tr>
+</table>
+
+<h2>3. مخطط الشبكة الأمني وقواعد Firewall</h2>
+<div class="arch">
+  <div class="box orange">Internet / Untrusted Clients</div>
+  <div class="arrow">TCP 443 / 80 redirect</div>
+  <div class="box orange">Firewall + Edge Nginx</div>
+  <div class="arrow">edge network</div>
+  <div class="row"><div class="box">Frontend nginx</div><div class="box">Django Backend</div></div>
+  <div class="arrow">internal network</div>
+  <div class="row"><div class="box green">PostgreSQL</div><div class="box green">Redis</div><div class="box">Celery</div></div>
+</div>
+
+<table>
+<tr><th>قاعدة</th><th>المصدر</th><th>الوجهة</th><th>المنفذ</th><th>الإجراء</th></tr>
+<tr><td>FW-01</td><td>Internet</td><td>Edge Nginx</td><td>TCP 80</td><td>Redirect HTTPS</td></tr>
+<tr><td>FW-02</td><td>Internet</td><td>Edge Nginx</td><td>TCP 443</td><td>Allow / rate limit</td></tr>
+<tr><td>FW-03</td><td>edge</td><td>Backend</td><td>TCP 8000</td><td>Allow proxy only</td></tr>
+<tr><td>FW-04</td><td>Backend/Celery</td><td>PostgreSQL</td><td>TCP 5432</td><td>Allow internal</td></tr>
+<tr><td>FW-05</td><td>Backend/Celery</td><td>Redis</td><td>TCP 6379</td><td>Allow internal</td></tr>
+<tr><td>FW-06</td><td>غير مصرح</td><td>DB/Redis</td><td>كل المنافذ</td><td>Deny</td></tr>
+<tr><td>FW-07</td><td>Backend</td><td>Stripe/SMTP/Locks</td><td>443/587 TLS</td><td>Allow outbound</td></tr>
+<tr><td>FW-08</td><td>Internet</td><td>Admin/DB/Redis</td><td>All</td><td>Deny explicit</td></tr>
+</table>
+
+<h3>تجزئة الشبكات</h3>
+<ul>
+<li>شبكة <b>edge</b> تربط Nginx والواجهات والخلفية.</li>
+<li>شبكة <b>internal: true</b> تجمع PostgreSQL وRedis وتمنع وصولاً خارجياً افتراضياً.</li>
+<li>Celery على الشبكة الداخلية ولا يتعرض كمجموعة خادم عامة.</li>
+<li>منافذ Backend/Frontend المباشرة تُحجب في Production override.</li>
+</ul>
+
+<div class="page-break"></div>
+<h2>4. سجل STRIDE لكل نظام فرعي</h2>
+<table class="small">
+<tr><th>النظام الفرعي</th><th>التهديدات</th><th>التأثير المحتمل</th><th>التخفيف الرئيسي</th></tr>
+<tr><td>المصادقة والدخول</td><td>S: انتحال حساب؛ T: تعديل دور/جلسة؛ R: إنكار الدخول؛ I: تسريب JWT؛ D: حشو الاعتمادات؛ E: تصعيد دور</td><td>سرقة حساب، PII، وصول مالي أو غرفة</td><td>MFA، JWT قصير، Argon2، قفل 5/15، 2FA، RBAC، AuditLog</td></tr>
+<tr><td>الحجوزات والفواتير</td><td>S: هوية أخرى؛ T: سعر/حالة؛ R: إنكار حجز؛ I: حجز نزيل آخر؛ D: إغراق السعة؛ E: وصول فندق آخر</td><td>احتيال مالي أو حجز وهمي</td><td>Server-side pricing، transactions، row locks، عزل الفندق، ownership، تدقيق</td></tr>
+<tr><td>المدفوعات/Gateway</td><td>S: Webhook مزور؛ T: مبلغ/عملة؛ R: إنكار دفع؛ I: PAN/CVV/سر؛ D: إعادة المعالجة؛ E: استرداد غير مصرح</td><td>خسارة مالية وغرامات PCI</td><td>Hosted Checkout، HMAC، Idempotency، 300s، تحقق المبلغ، Refund RBAC</td></tr>
+<tr><td>المطاعم والخدمات</td><td>S: ضيف آخر؛ T: سعر/كمية؛ R: إنكار طلب؛ I: كشف طلبات؛ D: إغراق المخزون؛ E: إجراءات إدارة</td><td>خسائر مخزون وبيع غير مشروع</td><td>Factory، server-side totals، stock locks، ownership، read-only fields، AuditLog</td></tr>
+<tr><td>الأقفال والغرف</td><td>S: رمز مزور؛ T: حالة أو صلاحية؛ R: إنكار فتح؛ I: كشف PIN؛ D: إغراق المزود؛ E: غرفة أخرى</td><td>دخول غير مصرح أو تعطل غرفة</td><td>رمز مشفر وزمني، إدارة provider، revoke/rotate، LockEvent، نطاق الفندق</td></tr>
+<tr><td>التدقيق والمراقبة</td><td>S: فاعل مزور؛ T: تعديل سجل؛ R: فقد الدليل؛ I: كشف التدقيق؛ D: إغراق السجلات؛ E: وصول سجل تدقيق</td><td>فقد ثقة أو إنكار قانوني</td><td>Read-only admin API، JSON logs، actor/time/IP، SIEM، Database immutability recommended</td></tr>
+<tr><td>CI/CD والبنية</td><td>S: بيئة مزورة؛ T: صورة/اعتمادية؛ R: إنكار نشر؛ I: تسريب secret؛ D: تعطيل حاويات؛ E: اختراق إنتاج</td><td>اختراق شامل وسلسلة توريد</td><td>SAST/DAST، pip/npm audit، Docker validation، least privilege، approvals، SBOM/signing</td></tr>
+</table>
+
+<h3>جدول STRIDE المختصر المطلوب</h3>
+<table>
+<tr><th>النوع</th><th>الوصف</th><th>التأثير</th><th>استراتيجية التخفيف</th></tr>
+<tr><td>Spoofing — الانتحال</td><td>انتحال هوية نزيل أو موظف للوصول للحسابات.</td><td>وصول غير مصرح، سرقة PII وعمليات مالية.</td><td>MFA، JWT، Argon2، قفل الحساب، 2FA وemail verification.</td></tr>
+<tr><td>Tampering — التلاعب</td><td>تغيير أسعار الخدمات أو الفواتير أو المدفوعات.</td><td>خسائر مالية وبيانات غير صحيحة ونزاعات.</td><td>Input validation، server-side pricing، read-only، digital signatures/HMAC، checksums/idempotency.</td></tr>
+<tr><td>Repudiation — الإنكار</td><td>إنكار موظف تنفيذ استرداد أو إلغاء أو تغيير وردية.</td><td>فقد الثقة وبيانات لا تثبت المسؤولية.</td><td>Comprehensive audit logging، actor/IP/time/target، immutable logs/SIEM.</td></tr>
+<tr><td>Information Disclosure</td><td>تسريب PII أو PAN/CVV أو أسرار أو رموز غرف.</td><td>خرق PCI/GDPR وغرامات وسمعة سيئة.</td><td>AES/Fernet، TLS 1.3، data masking، least privilege، منع التخزين وحجب الأخطاء.</td></tr>
+<tr><td>Denial of Service</td><td>إغراق الحجز والمصادقة والـ Webhook والقاعدة.</td><td>توقف الخدمة وخسائر وحجوزات وهمية.</td><td>Rate limiting، WAF، load balancing، CAPTCHA، limits، healthchecks وحماية مخزون.</td></tr>
+<tr><td>Elevation of Privilege</td><td>موظف استقبال أو ضيف يصل لصلاحيات المدير/الأدمن أو فندق آخر.</td><td>اختراق النظام والوصول لبيانات مالية وإدارية.</td><td>RBAC، least privilege، HasModuleRole، hotel scope، separation of duties، validation واختبارات cross-hotel.</td></tr>
+</table>
+
+<h2>5. Microsoft Threat Modeling Tool</h2>
+<table>
+<tr><th>عنصر النموذج</th><th>المكون/الاتصال</th></tr>
+<tr><td>External Interactors</td><td>Guest، Staff، Manager، Admin، Stripe، SMTP، Smart Lock Provider</td></tr>
+<tr><td>Processes</td><td>Edge Nginx، React SPA، Django API، Authentication، Celery، Payment Adapter، Room Access Adapter</td></tr>
+<tr><td>Datastores</td><td>PostgreSQL، Redis، AuditLog، JSON logs/SIEM</td></tr>
+<tr><td>Data Flows</td><td>Browser-Edge-API، API-PostgreSQL، API-Redis، API-Stripe، API-SMTP، API-Locks، API-Audit</td></tr>
+<tr><td>Trust Boundaries</td><td>Internet، edge network، internal Docker network، third-party، CI/CD</td></tr>
+</table>
+<p><b>طريقة التصدير:</b> إنشاء النموذج في Microsoft Threat Modeling Tool على Windows، ربط جميع العناصر والflows، تطبيق STRIDE، ربط التهديدات بالتخفيفات في ملف CSV، ثم تصدير <b>Reports → PDF</b> إلى <code>PHASE2_MICROSOFT_THREAT_MODEL_REPORT.pdf</code>. بيئة Linux الحالية لا تشغّل إصدار Microsoft Tool، لذلك يتوفر السجل الرقمي الكامل بصيغة CSV وكامل التقرير بصيغة PDF الحالية.</p>
+
+<div class="page-break"></div>
+<h2>6. أنماط التصميم الآمن</h2>
+<table>
+<tr><th>النمط</th><th>الموقع الفعلي</th><th>الاستخدام الأمني</th><th>الحالة</th></tr>
+<tr><td>Proxy</td><td><code>nginx/nginx.conf</code> وfrontend nginx</td><td>TLS termination، reverse proxy، security headers، request limits وrate limiting.</td><td>منفذ</td></tr>
+<tr><td>Factory</td><td><code>backend/restaurants/services.py — OrderFactory</code></td><td>إنشاء الطلب بقيم hotel/order type/status وguest موحدة؛ رفض النوع غير المسموح.</td><td>منفذ ومختبر</td></tr>
+<tr><td>Singleton</td><td>Django settings/app registry وmodule-level coordination</td><td>تجنب إنشاء حالة اتصال قابلة للتلاعب؛ Django يوفر registry/settings مشترك للمدى الآمن. لا قسر Singleton حتمي لكل كيان.</td><td>منفذ هندسياً جزئياً</td></tr>
+<tr><td>Adapter</td><td><code>payments/gateways.py</code> و<code>providers/stripe_gateway.py</code></td><td>عقد موحد، HMAC، HTTPS، Idempotency، منع PAN/CVV، لا اختيار مزود عبر API.</td><td>منفذ ومختبر</td></tr>
+<tr><td>Adapter</td><td><code>room_access/providers.py</code></td><td>فصل مزود القفل الفيزيائي عن المنطق التجاري، مزوّد افتراضي وآلية موحدة للأحداث.</td><td>منفذ ومختبر</td></tr>
+</table>
+
+<h2>7. الفجوات والمتابعة</h2>
+<table>
+<tr><th>العنصر</th><th>الحالة</th><th>الإجراء المتبقي</th></tr>
+<tr><td>Firewall/WAF خارجي</td><td>جزئي تشغيلياً</td><td>تطبيق WAF/firewall على الاستضافة أو Cloud، ومنع المنافذ غير اللازمة.</td></tr>
+<tr><td>SIEM ومراقبة خارجية</td><td>جزئي</td><td>شحن JSON/AuditLog وrotating logs إلى SIEM مع تنبيهات واحتفاظ.</td></tr>
+<tr><td>Database Audit immutability</td><td>متبقي</td><td>تقييد database role، trigger وstorage append-only.</td></tr>
+<tr><td>JWT Storage</td><td>متبقي hardening</td><td>الانتقال إلى HttpOnly/Secure/SameSite cookie عند إمكانه مع CSRF.</td></tr>
+<tr><td>CAPTCHA/load test</td><td>متبقي تشغيلياً</td><td>اختبار حمل، تفعيل CAPTCHA/WAF عند التلاعب؛ قياس p95.</td></tr>
+<tr><td>Microsoft PDF</td><td>بديل رقمي متاح</td><td>إنشاء .tm7 في Windows وإضافة PDF التقرير المصدر عند تسليم بيئة المكتب.</td></tr>
+</table>
+
+<h2>8. معايير القبول</h2>
+<ul>
+<li>مخطط البنية يوضح الطبقات الثلاث ومبدأ Defense in Depth وحدود الثقة.</li>
+<li>DFD يتتبع PII والمال وJWT والأسرار وبطاقات الدفع والأقفال ونقاط التشفير والتحقق.</li>
+<li>مخطط الشبكة يبين edge/internal وDMZ وDB/Redis وقواعد firewall.</li>
+<li>STRIDE يغطي المصادقة والحجوزات والمدفوعات والمطاعم والأقفال والتدقيق وCI/CD.</li>
+<li>السجل الرقمي CSV يحتوي على الوصف والتأثير والتخفيف والحالة والدليل لكل تهديد.</li>
+<li>أنماط Proxy وFactory وSingleton وAdapter موثقة بالملفات والمكونات الفعلية.</li>
+</ul>
+
+<h3>المخرجات المرتبطة</h3>
+<ul>
+<li><code>PHASE2_SECURE_DESIGN_THREAT_MODEL.md</code></li>
+<li><code>PHASE2_STRIDE_THREAT_REGISTER.csv</code></li>
+<li><code>PHASE2_SECURE_DESIGN_THREAT_MODEL.pdf</code></li>
+<li><code>SECURITY_ARCHITECTURE.md</code></li>
+<li><code>THREAT_MODEL_STRIDE.md</code></li>
+</ul>
+</body>
+</html>

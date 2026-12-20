@@ -83,3 +83,30 @@ class NotificationSerializer(serializers.ModelSerializer):
             return f'{days} day{"s" if days > 1 else ""} ago'
         else:
             return obj.created_at.strftime('%d %b %Y')
+
+
+from .models import SecurityAlert
+
+
+class SecurityAlertSerializer(serializers.ModelSerializer):
+    hotel_name = serializers.CharField(
+        source='hotel.name', read_only=True, allow_null=True
+    )
+    related_user_username = serializers.CharField(
+        source='related_user.username', read_only=True, allow_null=True
+    )
+    acknowledged_by_username = serializers.CharField(
+        source='acknowledged_by.username', read_only=True, allow_null=True
+    )
+    is_acknowledged = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = SecurityAlert
+        fields = [
+            'id', 'hotel', 'hotel_name', 'category', 'severity', 'title',
+            'message', 'source', 'metadata', 'related_user',
+            'related_user_username', 'acknowledged_by',
+            'acknowledged_by_username', 'acknowledged_at',
+            'is_acknowledged', 'created_at',
+        ]
+        read_only_fields = fields

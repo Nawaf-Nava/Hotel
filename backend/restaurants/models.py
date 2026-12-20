@@ -301,3 +301,129 @@ class RestaurantOrderItem(models.Model):
             Decimal(str(self.unit_price)) * self.quantity
         ).quantize(Decimal('0.01'))
         super().save(*args, **kwargs)
+
+
+class BuffetSession(models.Model):
+    """Scheduled buffet service (breakfast/lunch/dinner) with seat capacity."""
+
+    restaurant = models.ForeignKey(
+        Restaurant, on_delete=models.CASCADE, related_name='buffet_sessions'
+    )
+    hotel = models.ForeignKey(
+        'hotels.Hotel', on_delete=models.CASCADE, related_name='buffet_sessions'
+    )
+    name = models.CharField(max_length=150)
+    description = models.TextField(blank=True)
+    date = models.DateField()
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    price_per_person = models.DecimalField(max_digits=10, decimal_places=2)
+    currency = models.CharField(max_length=3, default='GBP')
+    capacity = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['date', 'start_time', 'restaurant']
+        unique_together = ['restaurant', 'date', 'start_time', 'name']
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(capacity__gte=1),
+                name='buffet_session_capacity_positive',
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.restaurant_id and not self.hotel_id:
+            self.hotel_id = self.restaurant.hotel_id
+        super().save(*args, **kwargs)
+
+    @property
+    def seats_reserved(self):
+        from decimal import Decimal
+        return sum(
+            (b.guests_count for b in self.bookings.filter(
+                status__in=['reserved', 'confirmed', 'checked_in']
+            )),
+            0,
+        )
+
+    @property
+    def seats_available(self):
+        return max(self.capacity - self.seats_reserved, 0)
+
+    def __str__(self):
+        return f'{self.name} ({self.date} {self.start_time}) - {self.restaurant.name}'
+
+
+class BuffetBooking(models.Model):
+    STATUS_CHOICES = [
+        ('reserved', 'Reserved'),
+        ('confirmed', 'Confirmed'),
+        ('checked_in', 'Checked In'),
+        ('completed', 'Completed'),
+        ('cancelled', 'Cancelled'),
+        ('no_show', 'No Show'),
+    ]
+    PAYMENT_STATUS_CHOICES = [
+        ('unpaid', 'Unpaid'),
+        ('charged_to_room', 'Charged to Room'),
+        ('paid', 'Paid'),
+        ('refunded', 'Refunded'),
+    ]
+
+    booking_reference = models.CharField(max_length=30, unique=True, blank=True)
+    session = models.ForeignKey(
+        BuffetSession, on_delete=models.CASCADE, related_name='bookings'
+    )
+    hotel = models.ForeignKey(
+        'hotels.Hotel', on_delete=models.CASCADE, related_name='buffet_bookings'
+    )
+    booking = models.ForeignKey(
+        'bookings.Booking', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='buffet_bookings',
+    )
+    guest = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='buffet_bookings',
+    )
+    guests_count = models.PositiveIntegerField(default=1)
+    total_price = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='reserved')
+    payment_status = models.CharField(
+        max_length=20, choices=PAYMENT_STATUS_CHOICES, default='unpaid'
+    )
+    notes = models.TextField(blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='buffet_bookings_created',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    checked_in_at = models.DateTimeField(null=True, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['session', 'status']),
+            models.Index(fields=['hotel', 'status']),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self.booking_reference:
+            self.booking_reference = self.generate_reference()
+        if self.session_id:
+            self.hotel_id = self.session.hotel_id
+        super().save(*args, **kwargs)
+
+    @staticmethod
+    def generate_reference():
+        while True:
+            candidate = f'BUF-{uuid.uuid4().hex[:8].upper()}'
+            if not BuffetBooking.objects.filter(booking_reference=candidate).exists():
+                return candidate
+
+    def __str__(self):
+        return f'{self.booking_reference} - {self.session.name} ({self.status})'

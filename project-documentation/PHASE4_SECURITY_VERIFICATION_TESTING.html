@@ -1,0 +1,62 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>المرحلة الرابعة - الاختبار والتحقق الأمني</title><style>@page{size:A4;margin:12mm}body{font-family:Arial;color:#1c2733;line-height:1.5}h1{color:#07598c;border-bottom:4px solid #0b77b9;padding-bottom:8px}h2{color:#0b77b9;border-right:5px solid #0b77b9;padding-right:8px;margin-top:18px}h3{color:#234}table{width:100%;border-collapse:collapse;font-size:8.2pt;margin:8px 0}th{background:#0b77b9;color:#fff;padding:5px;border:1px solid #cbd4dc}td{border:1px solid #cbd4dc;padding:5px;vertical-align:top}tr:nth-child(even) td{background:#f6f8fa}.ok{color:#16734a;font-weight:bold}.partial{color:#9a5d10;font-weight:bold}.page{page-break-before:always}.code{direction:ltr;text-align:left;font-family:monospace;background:#f2f4f6;padding:2px}ul{margin-top:4px}</style></head><body>
+<h1>المرحلة الرابعة: الاختبار والتحقق الأمني</h1><p><b>Security Verification &amp; Testing — Phase 4</b><br>التحديث: 2026-12-20</p>
+<h2>1. SAST — التحليل الثابت</h2><table><tr><th>الأداة</th><th>مكان الإعداد</th><th>النطاق والإجراء</th><th>الحالة</th></tr>
+<tr><td>SonarQube/SonarCloud</td><td>.github/workflows/security-scan.yml</td><td>Backend وFrontend/src؛ Quality/security findings؛ مشروع secure-hotel-management.</td><td class="partial">اختياري حتى توفر الأسرار</td></tr>
+<tr><td>OWASP Dependency-Check</td><td>security-scan workflow</td><td>اعتمادات backend؛ SARIF؛ إفشال عند CVSS ≥ 7.</td><td class="partial">Workflow جاهز؛ يحتاج تشغيل مؤكد</td></tr>
+<tr><td>pip-audit</td><td>backend-ci workflow</td><td>backend/requirements.txt strict؛ بوابة فشل known vulnerabilities.</td><td class="ok">تلقائي في CI</td></tr>
+<tr><td>Bandit</td><td>backend-ci workflow</td><td>Python؛ excludes migrations/tests؛ medium/high إلزامي.</td><td class="ok">تلقائي في CI</td></tr>
+<tr><td>Flake8/npm audit</td><td>backend-ci/frontend-ci</td><td>syntax/undefined names وأعتماديات الواجهة الإنتاجية.</td><td class="ok">تلقائي في CI</td></tr></table>
+<h3>إجراء إثبات Critical Findings</h3><ol><li>تسجيل ID وCWE/CVE وخط الكود وحالة Find قبل الإصلاح.</li><li>إضافة/تطبيق التصحيح الجذري باختبار regression.</li><li>إعادة SAST وDAST؛ إرفاق قبل/بعد وتقرير محدث.</li><li>لا يُعد finding حلَّاً دون إثبات إعادة فحص أو اختبار exploit مبطل.</li></ol>
+
+<div class="page"></div><h2>2. DAST — OWASP ZAP وBurp Suite</h2>
+<h3>OWASP ZAP</h3><table><tr><th>النقطة</th><th>الوضع الحالي</th><th>الإجراء المطلوب</th></tr>
+<tr><td>ZAP baseline</td><td>يعمل ضد <span class="code">/health/</span> فقط في workflow</td><td>لا يغطي المصادقة أو API الحساسة؛ يحتاج authenticated spider/full scan</td></tr>
+<tr><td>الواجهة المستهدفة</td><td>Gunicorn local + Postgres/Redis</td><td>تسجيل حسابات اختبار، توكنات JWT، واستخدام ZAP context/auth</td></tr>
+<tr><td>التقرير</td><td>لا يوجد PDF قيد المستودع</td><td>تصدير ZAP HTML/PDF وتنزيل النتائج لكل URL وalert ID</td></tr></table>
+
+<h3>سيناريو SQL Injection</h3><table><tr><th>السيناريو</th><th>الاختبار الآمن</th><th>النتيجة المتوقعة</th></tr>
+<tr><td>حقول login/search/filter</td><td>عبارات `' OR '1'='1` وUNION/stacked query مختبرية بلا destructive SQL</td><td>رفض أو عدم تأثير؛ لا بيانات حسابات؛ لا stack trace</td></tr>
+<tr><td>Object ID</td><td>تغيير booking/payment/invoice/service ID لتوكن نزيل آخر</td><td>403/404؛ عدم ظهور أو تغيير مورد الغير</td></tr>
+<tr><td>JSON fields</td><td>حقن نص في price/notes/phone/search</td><td>معالجة كسلسلة، منع SQL وتعديل مالي</td></tr></table>
+<p><b>الحماية:</b> Django ORM parameterized statements، DRF serializers وhotel/owner scoped querysets.</p>
+
+<h3>سيناريو XSS — Stored وReflected</h3><table><tr><th>الاختبار</th><th>طريقة الإدخال</th><th>الحماية المتوقعة</th></tr>
+<tr><td>Reflected</td><td><span class="code">&lt;script&gt;alert(document.domain)&lt;/script&gt;</span> في query/search/error</td><td>React escaping؛ عدم إرجاع JSON الخام؛ CSP يحجب Script غير المسموح</td></tr>
+<tr><td>Stored</td><td>payload في notes/special requests/description/profile</td><td>تخزين كنص؛ عدم التنفيذ في React؛ CSP</td></tr>
+<tr><td>DOM</td><td>فحص fragment/query وDOM sinks</td><td>لا dangerouslySetInnerHTML؛ لا sink غير آمن</td></tr></table>
+
+<h3>CSRF وBroken Access Control</h3><table><tr><th>السيناريو</th><th>التنفيذ الآمن</th><th>النتيجة المتوقعة</th></tr>
+<tr><td>CSRF من موقع خارجي</td><td>POST/PATCH/DELETE مزور لمسار تسجيل الدخول/إلغاء/استرداد</td><td>رفض Origin/token؛ لا تنفيذ للعمليات الحساسة</td></tr>
+<tr><td>استقبال وصول إدارة</td><td>توكن staff يستدعي refund/audit/admin endpoint</td><td>403/404 ومراجعة AuditLog</td></tr>
+<tr><td>IDOR نزيل</td><td>Guest A يغير booking/payment/invoice ID لـGuest B</td><td>403/404 وعمليات مملوكة فقط</td></tr>
+<tr><td>Cross-hotel</td><td>Manager A يغير hotel_id لفندق B</td><td>رفض queryset/serializer</td></tr></table>
+
+<h3>Authentication Bypass وToken Manipulation</h3><ul><li>الوصول بلا JWT، وتغيير payload/role، وتعديل signature.</li><li>استخدام access منتهي أو refresh مستهلك، أو refresh بعد logout.</li><li>تجاوز صفحة 2FA أو تجاوز محاولات temp token.</li><li>المتوقع: 401/403، رفض signature، blacklist، صلاحية قصيرة وتسجيل حدث.</li></ul>
+
+<div class="page"></div><h2>3. اختبارات الاختراق اليدوية</h2>
+<table><tr><th>الهجوم</th><th>طريقة الإثبات</th><th>المبطل عنده أو الضابط</th><tr>
+<tr><td>Brute Force</td><td>5 محاولات خاطئة لنفس حساب test ثم محاولة سادسة</td><td>قفل 15 دقيقة، Generic error، lockout audit/SecurityAlert</td></tr>
+<tr><td>Privilege Escalation</td><td>staff يحاول role change/refund/audit/staff master data/hotel B</td><td>403/404، HasModuleRole، can_manage_hotel، حقول read-only</td></tr>
+<tr><td>Session Hijacking</td><td>replay refresh بعد logout، tampered JWT، access expired</td><td>blacklist/rotation، lifetime قصير، signature verification</td></tr>
+<tr><td>Payment Manipulation</td><td>عميل يغير amount/total/status/payment_status أو invoice item/refund</td><td>server-side calculation، positive/outstanding validation، refund manager-only، read-only fields</td></tr>
+</table>
+
+<h3>خطوات Burp Suite المقترحة</h3><ol><li>إعداد proxy مع حسابات اختبار غير إنتاجية فقط.</li><li>اعتراض requests المصادقة والحجوزات والمدفوعات والأقفال والتدقيق.</li><li>تغيير object IDs/hotel/role/amount في Repeater فقط بعد الموافقة على نطاق الاختبار.</li><li>فحص status، headers، CSP، cookies، error details وAuditLog.</li><li>تسجيل raw request/response ولقطات proof مع تجاهل الأسرار وPAN/CVV الحقيقية.</li><li>تصوير فيديو يوضح 3 سيناريوهات على الأقل: IDOR، privilege، payment tampering أو brute force.</li></ol>
+
+<h2>4. تسليمات DAST والاختراق</h2><table><tr><th>التسليم</th><th>الحالة</th><th>الإغلاق المطلوب</th></tr>
+<tr><td>SonarQube كامل PDF/Report</td><td class="partial">غير موجود حتى تشغيل secrets</td><td>تشغيل Sonar، تصدير dashboard/report وFinding table</td></tr>
+<tr><td>OWASP Dependency-Check PDF/HTML/SARIF</td><td class="partial">Workflow موجود فقط</td><td>تشغيل CI ومراجعة CVSS/CVE/Suppression</td></tr>
+<tr><td>ZAP PDF</td><td class="partial">Baseline workflow فقط</td><td>authenticated/full scan وتصدير تقرير PDF</td></tr>
+<tr><td>Burp manual video</td><td class="partial">غير متوفر بعد</td><td>تصوير 3 PoC أو three protection demonstrations</td></tr>
+<tr><td>وثيقة حماية الثغرات</td><td class="ok">متوفرة في هذه الوثيقة والوثائق السابقة</td><td>ربط كل Finding بإصلاح واختبار إعادة فحص</td></tr>
+<tr><td>Penetration report</td><td class="partial">جزئي؛ الاختبارات الآلية موجودة جزئياً</td><td>تنفيذ سيناريوهات brute/escalation/session/payment وتوثيق Raw evidence</td></tr></table>
+
+<h2>5. حالة الأدلة الموجودة</h2><ul>
+<li>اختبارات Backend تغطي RBAC، tenant isolation، IDOR، pricing، refunds، JWT، lockout، 2FA وroom access.</li>
+<li>CI يضم Bandit وpip-audit وDependency-Check وZAP وSonar optional.</li>
+<li>ZAP baseline لا يفحص API المصادق عليه أو حوامل المستخدمين المتعددة.</li>
+<li>لا يمكن إعلان كل الهجمات محبطة قبل تشغيل DAST وPenetration فعليين وتوثيق الأدلة.</li>
+</ul>
+
+<h2>6. معايير قبول المرحلة الرابعة</h2><ol><li>تقرير SAST حقيقي وقائمة findings ودليل Critical closures.</li><li>ZAP PDF بعناوين target/results وسيناريو المصادقة.</li><li>فيديو Burp/اختبار يدوي يثبت ثلاثة سيناريوهات محتملة.</li><li>تقرير اختراق مفصل للـ4 سيناريوهات المطلوبة.</li><li>لكل Finding حالة fixed/false positive/accepted risk/open مع SLA.</li><li>إعادة اختبار الثغرات الحرجة وإظهار أن exploit لم يعد قابلاً.</li></ol>
+</body></html>

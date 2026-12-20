@@ -11,6 +11,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from './AuthContext';
 import notificationService from '../services/notificationService';
+import securityService from '../services/securityService';
 
 const NotificationContext = createContext(null);
 
@@ -21,6 +22,7 @@ export const NotificationProvider = ({ children }) => {
   const { isAuthenticated, user } = useAuth();
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [securityAlertCount, setSecurityAlertCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const pollingRef = useRef(null);
 
@@ -110,22 +112,41 @@ export const NotificationProvider = ({ children }) => {
   }, []);
 
   /**
+   * Fetch unacknowledged security alert count for staff roles
+   */
+  const fetchSecurityAlertCount = useCallback(async () => {
+    if (!isAuthenticated || !user || !['staff', 'manager', 'admin'].includes(user.role)) {
+      setSecurityAlertCount(0);
+      return;
+    }
+    try {
+      const result = await securityService.getUnacknowledgedCount();
+      if (result.success) setSecurityAlertCount(result.data || 0);
+    } catch (error) {
+      console.error('Error fetching security alert count:', error);
+    }
+  }, [isAuthenticated, user]);
+
+  /**
    * Manually trigger a refresh
    */
   const refresh = useCallback(() => {
     fetchNotifications();
-  }, [fetchNotifications]);
+    fetchSecurityAlertCount();
+  }, [fetchNotifications, fetchSecurityAlertCount]);
 
   // Fetch notifications on mount and when auth state changes
   useEffect(() => {
     if (isAuthenticated && user && ['staff', 'manager', 'admin'].includes(user.role)) {
       fetchNotifications();
+      fetchSecurityAlertCount();
     } else {
       // Clear notifications for guests or unauthenticated users
       setNotifications([]);
       setUnreadCount(0);
+      setSecurityAlertCount(0);
     }
-  }, [isAuthenticated, user, fetchNotifications]);
+  }, [isAuthenticated, user, fetchNotifications, fetchSecurityAlertCount]);
 
   // Set up polling for real-time updates
   useEffect(() => {
@@ -133,6 +154,7 @@ export const NotificationProvider = ({ children }) => {
       // Start polling
       pollingRef.current = setInterval(() => {
         fetchNotifications();
+        fetchSecurityAlertCount();
       }, POLLING_INTERVAL);
 
       return () => {
@@ -142,7 +164,7 @@ export const NotificationProvider = ({ children }) => {
         }
       };
     }
-  }, [isAuthenticated, user, fetchNotifications]);
+  }, [isAuthenticated, user, fetchNotifications, fetchSecurityAlertCount]);
 
   // Clean up on unmount
   useEffect(() => {
@@ -156,6 +178,7 @@ export const NotificationProvider = ({ children }) => {
   const value = {
     notifications,
     unreadCount,
+    securityAlertCount,
     loading,
     markAsRead,
     markAllAsRead,

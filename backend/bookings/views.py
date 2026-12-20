@@ -279,6 +279,12 @@ class BookingViewSet(viewsets.ModelViewSet):
 
             sync_booking_payment_status(booking)
 
+            from room_access.services import revoke_booking_access
+            revoke_booking_access(
+                booking, actor=request.user,
+                reason='Booking cancelled', request=request,
+            )
+
             log_event(
                 request,
                 action='booking_cancel',
@@ -465,6 +471,41 @@ class BookingViewSet(viewsets.ModelViewSet):
             description=f'Booking {booking.booking_reference} checked in to room {room.room_number}',
             metadata={'room_id': room.id, 'guests': len(guests)},
         )
+
+        # Issue a time-limited smart-lock credential for the assigned room.
+        access_credentials = []
+        try:
+            from room_access.serializers import RoomAccessCredentialSerializer
+            from room_access.services import issue_access_for_booking_on_checkin
+
+            credential = issue_access_for_booking_on_checkin(
+                booking, actor=request.user, request=request,
+            )
+            if credential is not None:
+                access_credentials = RoomAccessCredentialSerializer([credential], many=True).data
+        except Exception:
+            # Hardware/provider failures must not block the check-in itself.
+            import logging
+            from core.alerts import raise_security_alert
+
+            logging.getLogger('security').exception(
+                'Failed to issue room access credential for booking %s',
+                booking.booking_reference,
+            )
+            raise_security_alert(
+                title='Room Access Issuance Failed',
+                message=(
+                    f'Could not issue a smart-lock credential for booking '
+                    f'{booking.booking_reference} (room {room.room_number}).'
+                ),
+                category='lock',
+                severity='warning',
+                hotel=booking.hotel,
+                source='bookings',
+                actor=request.user,
+                request=request,
+            )
+
         # Send notification signal for check-in
         booking_checked_in.send(sender=self.__class__, booking=booking)
 
@@ -477,6 +518,7 @@ class BookingViewSet(viewsets.ModelViewSet):
             'checked_in_by': request.user.get_full_name() or request.user.username,
             'guests_checked_in': len(guests),
             'check_in_records': CheckInRecordSerializer(check_in_records, many=True).data,
+            'access_credentials': access_credentials,
         })
 
     @action(detail=True, methods=['post'])
@@ -590,6 +632,13 @@ class BookingViewSet(viewsets.ModelViewSet):
                     invoice_adjusted = True
 
             sync_booking_payment_status(booking)
+
+            # Revoke all smart-lock credentials for the completed stay.
+            from room_access.services import revoke_booking_access
+            revoke_booking_access(
+                booking, actor=request.user,
+                reason='Guest checked out', request=request,
+            )
 
             log_event(
                 request,
@@ -708,6 +757,12 @@ class BookingViewSet(viewsets.ModelViewSet):
             if booking.room_id:
                 from hotels.models import Room
                 Room.objects.filter(pk=booking.room_id).update(status='available')
+
+            from room_access.services import revoke_booking_access
+            revoke_booking_access(
+                booking, actor=request.user,
+                reason='Booking marked as no-show', request=request,
+            )
 
             log_event(
                 request,
@@ -964,4 +1019,92 @@ class OrderViewSet(viewsets.ModelViewSet):
         return Response(
             OrderSerializer(order, context={'request': request}).data,
             status=status.HTTP_201_CREATED
+        )
+
+
+# ============== Promotions / Promo Codes ==============
+
+from .serializers import PromoCodeSerializer
+from .models import PromoCode
+
+
+class PromoCodeViewSet(viewsets.ModelViewSet):
+    """Hotel-scoped promotions manage promotional codes and usage limits."""
+
+    serializer_class = PromoCodeSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_permissions(self):
+        if self.request.method in permissions.SAFE_METHODS:
+            return [permissions.IsAuthenticated()]
+        from core.permissions import IsAdminOrManagerRole
+        return [permissions.IsAuthenticated(), IsAdminOrManagerRole()]
+
+    def get_queryset(self):
+        user = self.request.user
+        from django.db.models import Q
+        if is_admin(user):
+            qs = PromoCode.objects.select_related('hotel').all()
+        elif is_manager(user):
+            qs = PromoCode.objects.select_related('hotel').filter(
+                Q(hotel__manager=user) | Q(hotel__isnull=True)
+            )
+        else:
+            return PromoCode.objects.none()
+        for param, field in (
+            ('hotel', 'hotel_id'), ('is_active', 'is_active'),
+            ('discount_type', 'discount_type'),
+        ):
+            value = self.request.query_params.get(param)
+            if value:
+                if field == 'is_active':
+                    value = value.lower() == 'true'
+                qs = qs.filter(**{field: value})
+        search = self.request.query_params.get('search')
+        if search:
+            qs = qs.filter(Q(code__icontains=search) | Q(description__icontains=search))
+        return qs.order_by('-created_at')
+
+    def _require_manager(self, hotel=None):
+        user = self.request.user
+        if not (is_admin(user) or is_manager(user)):
+            raise PermissionDenied('Manager or administrator access required.')
+        if not is_admin(user) and hotel is None:
+            raise PermissionDenied('Managers must select a hotel they manage.')
+        if hotel is not None and not can_manage_hotel(user, hotel):
+            raise PermissionDenied('You do not have access to this hotel.')
+
+    def perform_create(self, serializer):
+        self._require_manager(serializer.validated_data.get('hotel'))
+        promo = serializer.save()
+        log_event(
+            self.request, action='promo_code_create', target=promo,
+            hotel=promo.hotel,
+            description=f'Promotion {promo.code} created',
+            metadata={
+                'discount_type': promo.discount_type,
+                'discount_value': str(promo.discount_value),
+            },
+        )
+
+    def perform_update(self, serializer):
+        self._require_manager(serializer.instance.hotel)
+        promo = serializer.save()
+        log_event(
+            self.request, action='promo_code_update', target=promo,
+            hotel=promo.hotel,
+            description=f'Promotion {promo.code} updated',
+        )
+
+    def perform_destroy(self, instance):
+        self._require_manager(instance.hotel)
+        if instance.redemptions.exists():
+            raise ValidationError({
+                'detail': 'Redeemed promotions cannot be deleted; deactivate them instead.'
+            })
+        code = instance.code
+        instance.delete()
+        log_event(
+            self.request, action='promo_code_delete', hotel=None,
+            description=f'Promotion {code} deleted',
         )

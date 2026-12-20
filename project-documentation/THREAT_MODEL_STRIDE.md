@@ -1,5 +1,7 @@
 # Threat Model (STRIDE)
 
+> Arabic threat/stakeholder model companion: [`SECURITY_REQUIREMENTS_AR.md`](SECURITY_REQUIREMENTS_AR.md).
+
 Last updated: 2026-12-16
 
 ## 1. Scope & Assets

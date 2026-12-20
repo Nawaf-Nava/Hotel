@@ -27,6 +27,12 @@ class Notification(models.Model):
         ('hotel_created', 'Hotel Created'),
         ('hotel_deleted', 'Hotel Deleted'),
         ('system', 'System Notification'),
+        ('security_alert', 'Security Alert'),
+        ('smart_lock', 'Smart Lock Event'),
+        ('facility_booking', 'Facility Booking'),
+        ('laundry_order', 'Laundry Order'),
+        ('buffet_booking', 'Buffet Booking'),
+        ('payment_webhook_failed', 'Payment Webhook Failed'),
     ]
 
     ROLE_CHOICES = [
@@ -164,3 +170,68 @@ class AuditLog(models.Model):
         actor = self.actor.username if self.actor else 'system'
         target = self.target_user.username if self.target_user else '-'
         return f'{actor} {self.action_type or self.description} on {target} at {self.action_time:%Y-%m-%d %H:%M}'
+
+class SecurityAlert(models.Model):
+    """Real-time security alert surfaced to managers and administrators."""
+
+    SEVERITY_CHOICES = [
+        ('info', 'Info'),
+        ('warning', 'Warning'),
+        ('critical', 'Critical'),
+    ]
+    CATEGORY_CHOICES = [
+        ('auth', 'Authentication'),
+        ('access', 'Access Control'),
+        ('payment', 'Payment'),
+        ('lock', 'Smart Lock'),
+        ('data', 'Data Security'),
+        ('system', 'System'),
+        ('other', 'Other'),
+    ]
+
+    hotel = models.ForeignKey(
+        'hotels.Hotel',
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='security_alerts',
+    )
+    category = models.CharField(max_length=30, choices=CATEGORY_CHOICES, default='other')
+    severity = models.CharField(max_length=10, choices=SEVERITY_CHOICES, default='warning')
+    title = models.CharField(max_length=200)
+    message = models.TextField()
+    source = models.CharField(max_length=50, blank=True)
+    metadata = models.JSONField(default=dict, blank=True)
+    related_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='security_alerts',
+    )
+    acknowledged_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='acknowledged_security_alerts',
+    )
+    acknowledged_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'Security Alert'
+        verbose_name_plural = 'Security Alerts'
+        indexes = [
+            models.Index(fields=['category', 'severity', '-created_at']),
+            models.Index(fields=['hotel', 'acknowledged_at']),
+            models.Index(fields=['acknowledged_at', '-created_at']),
+        ]
+
+    def __str__(self):
+        return f'[{self.severity}] {self.title}'
+
+    @property
+    def is_acknowledged(self):
+        return self.acknowledged_at is not None

@@ -71,8 +71,11 @@ urlpatterns = [
     # Staff, departments, positions and shift scheduling API
     path('api/staff/', include('staff.urls')),
 
-    # Core API (Notifications, Audit Logs)
+    # Core API (Notifications, Audit Logs, Security Alerts)
     path('api/', include('core.urls')),
+
+    # Smart locks & room access control
+    path('api/room-access/', include('room_access.urls')),
 
     # API Schema
     path('api/schema/', SpectacularAPIView.as_view(), name='schema'),

@@ -65,6 +65,20 @@ if not SECRET_KEY:
 PAYMENT_GATEWAY_CLASS = config('PAYMENT_GATEWAY_CLASS', default='')
 PAYMENT_SUCCESS_URL = config('PAYMENT_SUCCESS_URL', default='')
 PAYMENT_CANCEL_URL = config('PAYMENT_CANCEL_URL', default='')
+# Optional Stripe hosted-checkout adapter (PCI SAQ-A: no card data touches
+# this application). Enabled via PAYMENT_GATEWAY_CLASS=
+# 'payments.providers.stripe_gateway.StripeGateway'.
+STRIPE_SECRET_KEY = config('STRIPE_SECRET_KEY', default='')
+STRIPE_WEBHOOK_SECRET = config('STRIPE_WEBHOOK_SECRET', default='')
+STRIPE_API_BASE = config('STRIPE_API_BASE', default='https://api.stripe.com')
+
+# Smart-lock provider adapter contract. The default virtual provider issues
+# time-limited credentials locally; production hardware adapters must implement
+# room_access.providers.SmartLockProvider.
+SMART_LOCK_PROVIDER_CLASS = config(
+    'SMART_LOCK_PROVIDER_CLASS',
+    default='room_access.providers.VirtualSmartLockProvider',
+)
 try:
     PAYMENT_GATEWAY_PROVIDERS = json.loads(
         config('PAYMENT_GATEWAY_PROVIDERS_JSON', default='{}')
@@ -112,6 +126,7 @@ INSTALLED_APPS = [
     'staff',
     'reports',
     'core',
+    'room_access',
 ]
 
 MIDDLEWARE = [
@@ -191,7 +206,9 @@ else:
     }
 
 # Redis Cache Configuration
-if TESTING:
+# USE_LOCMEM_CACHE=True lets a local runserver work without Redis (development
+# convenience only; production must keep the Redis backend for shared state).
+if TESTING or config('USE_LOCMEM_CACHE', default=False, cast=bool):
     CACHES = {
         'default': {
             'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',

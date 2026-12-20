@@ -5,7 +5,7 @@ Created By: Ismail Wasiu Abdul Samad, UWE ID: 24050765
 """
 
 from django.contrib import admin
-from .models import Notification, NotificationRead, AuditLog
+from .models import Notification, NotificationRead, AuditLog, SecurityAlert
 
 
 @admin.register(Notification)
@@ -32,3 +32,12 @@ class AuditLogAdmin(admin.ModelAdmin):
     search_fields = ['actor__username', 'target_user__username', 'description']
     ordering = ['-action_time']
     readonly_fields = ['actor', 'target_user', 'action_time', 'description']
+
+
+@admin.register(SecurityAlert)
+class SecurityAlertAdmin(admin.ModelAdmin):
+    list_display = ['title', 'severity', 'category', 'hotel', 'source', 'acknowledged_at', 'created_at']
+    list_filter = ['severity', 'category', 'hotel', 'acknowledged_at', 'created_at']
+    search_fields = ['title', 'message', 'source']
+    ordering = ['-created_at']
+    readonly_fields = ['created_at']

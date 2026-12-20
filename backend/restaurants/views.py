@@ -398,3 +398,251 @@ class RestaurantOrderViewSet(HotelScopedRestaurantMixin, viewsets.ModelViewSet):
             severity='warning',
         )
         return Response(RestaurantOrderSerializer(order).data)
+
+
+# ============== Buffet Services ==============
+
+from .models import BuffetBooking, BuffetSession
+from .serializers import (
+    BuffetSessionSerializer, BuffetBookingSerializer,
+    BuffetBookingCreateSerializer,
+)
+from .services import BuffetService
+
+
+class BuffetSessionViewSet(HotelScopedRestaurantMixin, viewsets.ModelViewSet):
+    serializer_class = BuffetSessionSerializer
+    module = 'restaurants'
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        hotels = self.readable_hotels_for_request()
+        qs = BuffetSession.objects.filter(hotel__in=hotels).select_related(
+            'restaurant', 'hotel'
+        )
+        if not is_staff_role(self.request.user):
+            qs = qs.filter(is_active=True, restaurant__is_active=True)
+        for param, field in (
+            ('hotel', 'hotel_id'), ('restaurant', 'restaurant_id'),
+            ('date', 'date'), ('is_active', 'is_active'),
+        ):
+            value = self.request.query_params.get(param)
+            if value:
+                if field == 'is_active':
+                    if not is_staff_role(self.request.user):
+                        continue
+                    value = value.lower() == 'true'
+                qs = qs.filter(**{field: value})
+        return qs.order_by('date', 'start_time')
+
+    def _check(self, session_or_data):
+        restaurant = (
+            session_or_data.restaurant
+            if isinstance(session_or_data, BuffetSession)
+            else session_or_data['restaurant']
+        )
+        self.require_restaurant_manager(restaurant)
+
+    def perform_create(self, serializer):
+        self._check(serializer.validated_data)
+        session = serializer.save()
+        log_event(
+            self.request, action='buffet_session_create', target=session,
+            hotel=session.hotel,
+            description=f'Buffet session {session.name} created for {session.date}',
+        )
+
+    def perform_update(self, serializer):
+        self._check(serializer.instance)
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        self._check(instance)
+        if instance.bookings.filter(
+            status__in=['reserved', 'confirmed', 'checked_in']
+        ).exists():
+            raise ValidationError(
+                {'detail': 'Sessions with active bookings cannot be deleted.'}
+            )
+        instance.delete()
+
+
+class BuffetBookingViewSet(HotelScopedRestaurantMixin, viewsets.ModelViewSet):
+    serializer_class = BuffetBookingSerializer
+    module = 'restaurants'
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+        qs = BuffetBooking.objects.select_related(
+            'session__restaurant', 'hotel', 'booking', 'guest', 'created_by'
+        )
+        if is_staff_role(user):
+            qs = qs.filter(hotel__in=self.accessible_hotels_for_request())
+        else:
+            from django.db.models import Q
+            qs = qs.filter(Q(guest=user) | Q(booking__user=user)).distinct()
+        for param, field in (
+            ('hotel', 'hotel_id'), ('session', 'session_id'),
+            ('booking', 'booking_id'), ('status', 'status'),
+            ('payment_status', 'payment_status'),
+        ):
+            value = self.request.query_params.get(param)
+            if value:
+                qs = qs.filter(**{field: value})
+        return qs
+
+    def create(self, request, *args, **kwargs):
+        serializer = BuffetBookingCreateSerializer(
+            data=request.data, context=self.get_serializer_context()
+        )
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            buffet_booking = BuffetService.create_booking(
+                session=data['session_obj'],
+                guests_count=data.get('guests_count', 1),
+                booking=data.get('booking_obj'),
+                guest=(
+                    data['booking_obj'].user
+                    if data.get('booking_obj') else request.user
+                ),
+                user=request.user,
+                notes=data.get('notes', ''),
+            )
+        except ValueError as exc:
+            raise ValidationError({'detail': str(exc)})
+        log_event(
+            request, action='buffet_booking_create', target=buffet_booking,
+            hotel=buffet_booking.hotel,
+            description=(
+                f'Buffet booking {buffet_booking.booking_reference} created '
+                f'for {buffet_booking.session.name} '
+                f'({buffet_booking.guests_count} guests)'
+            ),
+            metadata={'total_price': str(buffet_booking.total_price)},
+        )
+        return Response(
+            BuffetBookingSerializer(buffet_booking).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    def update(self, request, *args, **kwargs):
+        raise PermissionDenied('Use the status endpoints to manage buffet bookings.')
+
+    def partial_update(self, request, *args, **kwargs):
+        return self.update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        buffet_booking = self.get_object()
+        if not is_staff_role(request.user) or not can_manage_hotel(
+            request.user, buffet_booking.hotel, allow_front_desk=False
+        ):
+            raise PermissionDenied('Only managers can delete buffet bookings.')
+        if buffet_booking.payment_status in ('charged_to_room', 'paid'):
+            raise ValidationError({'detail': 'Charged/paid buffet bookings cannot be deleted.'})
+        buffet_booking.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    def _require_staff_access(self, booking_obj):
+        if not is_staff_role(self.request.user) or not can_manage_hotel(
+            self.request.user, booking_obj.hotel
+        ):
+            raise PermissionDenied('You do not have permission for this hotel.')
+
+    def _transition(self, request, new_status, *, notes=''):
+        buffet_booking = self.get_object()
+        self._require_staff_access(buffet_booking)
+        old_status = buffet_booking.status
+        try:
+            buffet_booking = BuffetService.update_status(
+                buffet_booking, new_status, user=request.user, notes=notes,
+            )
+        except ValueError as exc:
+            raise ValidationError({'status': str(exc)})
+        log_event(
+            request, action='buffet_booking_status', target=buffet_booking,
+            hotel=buffet_booking.hotel,
+            description=(
+                f'Buffet booking {buffet_booking.booking_reference}: '
+                f'{old_status} -> {new_status}'
+            ),
+            metadata={'from': old_status, 'to': new_status},
+        )
+        return Response(BuffetBookingSerializer(buffet_booking).data)
+
+    @action(detail=True, methods=['post'])
+    def confirm(self, request, pk=None):
+        return self._transition(request, 'confirmed')
+
+    @action(detail=True, methods=['post'])
+    def check_in(self, request, pk=None):
+        return self._transition(request, 'checked_in')
+
+    @action(detail=True, methods=['post'])
+    def complete(self, request, pk=None):
+        return self._transition(
+            request, 'completed',
+            notes=str(request.data.get('notes', '') or ''),
+        )
+
+    @action(detail=True, methods=['post'])
+    def no_show(self, request, pk=None):
+        return self._transition(request, 'no_show')
+
+    @action(detail=True, methods=['post'])
+    def cancel(self, request, pk=None):
+        buffet_booking = self.get_object()
+        if is_staff_role(request.user):
+            self._require_staff_access(buffet_booking)
+        else:
+            if buffet_booking.guest_id != request.user.id and (
+                not buffet_booking.booking
+                or buffet_booking.booking.user_id != request.user.id
+            ):
+                raise PermissionDenied('You cannot cancel this booking.')
+            if buffet_booking.status not in ('reserved', 'confirmed'):
+                raise ValidationError(
+                    {'status': 'This buffet booking can no longer be cancelled.'}
+                )
+            if buffet_booking.payment_status != 'unpaid':
+                raise PermissionDenied(
+                    'Charged or paid buffet bookings must be cancelled by staff.'
+                )
+        old_status = buffet_booking.status
+        try:
+            buffet_booking = BuffetService.update_status(
+                buffet_booking, 'cancelled', user=request.user,
+                notes=str(request.data.get('reason', '') or ''),
+            )
+        except ValueError as exc:
+            raise ValidationError({'status': str(exc)})
+        log_event(
+            request, action='buffet_booking_cancel', target=buffet_booking,
+            hotel=buffet_booking.hotel,
+            description=(
+                f'Buffet booking {buffet_booking.booking_reference} cancelled '
+                f'({old_status} -> cancelled)'
+            ),
+        )
+        return Response(BuffetBookingSerializer(buffet_booking).data)
+
+    @action(detail=True, methods=['post'])
+    def charge_to_booking(self, request, pk=None):
+        buffet_booking = self.get_object()
+        self._require_staff_access(buffet_booking)
+        try:
+            buffet_booking = BuffetService.charge_to_room(
+                buffet_booking, user=request.user
+            )
+        except ValueError as exc:
+            raise ValidationError({'detail': str(exc)})
+        log_event(
+            request, action='buffet_booking_charge', target=buffet_booking,
+            hotel=buffet_booking.hotel,
+            description=(
+                f'Buffet booking {buffet_booking.booking_reference} charged '
+                f'to room ({buffet_booking.total_price})'
+            ),
+        )
+        return Response(BuffetBookingSerializer(buffet_booking).data)
