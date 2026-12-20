@@ -1,6 +1,6 @@
 # Security Requirements & Controls
 
-> Arabic companion document: [`SECURITY_REQUIREMENTS_AR.md`](SECURITY_REQUIREMENTS_AR.md) (CIA asset analysis, stakeholders, threat sources, and functional/non-functional requirements).
+> Arabic companion document: [`../01_requirements/SECURITY_REQUIREMENTS_AR.md`](../01_requirements/SECURITY_REQUIREMENTS_AR.md) (CIA asset analysis, stakeholders, threat sources, and functional/non-functional requirements).
 
 Last updated: 2026-12-16
 
@@ -79,5 +79,5 @@ Status key: **Implemented** = present in code/config and covered where practical
 |----|-------------|----------------|--------|
 | LOG-01 | Structured security events | `core.audit.log_event` / `log_security_event` persist `AuditLog` and emit JSON to `security` logger; never logs passwords/tokens/card data. | Implemented |
 | LOG-02 | Audit access control | `/api/audit-logs/` authenticated + admin-only, read-only viewset (POST/PUT/PATCH/DELETE return 405), filters and pagination. | Implemented + tested |
-| LOG-03 | Alerting/aggregation | JSON logs on stdout suitable for Docker/SIEM shipping; alerting rules documented in `INCIDENT_RESPONSE.md`; full Prometheus/Grafana stack not yet deployed. | Partial |
-| IR-01 | Incident response plan | Roles, severity, detection sources, procedures and post-incident actions documented in `INCIDENT_RESPONSE.md`. | Implemented (doc) |
+| LOG-03 | Alerting/aggregation | JSON logs on stdout suitable for Docker/SIEM shipping; alerting rules documented in `../06_monitoring_incidents_maintenance/INCIDENT_RESPONSE.md`; full Prometheus/Grafana stack not yet deployed. | Partial |
+| IR-01 | Incident response plan | Roles, severity, detection sources, procedures and post-incident actions documented in `../06_monitoring_incidents_maintenance/INCIDENT_RESPONSE.md`. | Implemented (doc) |

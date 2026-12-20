@@ -147,7 +147,7 @@
 
 ## 4. إدارة الترقيعات
 
-سياسة كاملة في `PATCH_MANAGEMENT_PLAN.md`:
+سياسة كاملة في `../06_monitoring_incidents_maintenance/PATCH_MANAGEMENT_PLAN.md`:
 
 - Critical: احتواء خلال 24 ساعة.
 - High: ≤7 أيام.

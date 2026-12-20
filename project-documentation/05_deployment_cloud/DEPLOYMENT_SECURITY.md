@@ -96,7 +96,7 @@ Check `Strict-Transport-Security`, `Content-Security-Policy` (frontend), `X-Cont
 - [ ] SMTP configured with TLS; SPF/DKIM/DMARC configured for sender domain.
 - [ ] `FIELD_ENCRYPTION_KEY` stored securely and backed up (separate from DB backups).
 - [ ] Frontend build uses same-origin `VITE_API_BASE_URL=""` (default) behind nginx proxy.
-- [ ] Logs shipped to central store/SIEM; alert rules configured (see `INCIDENT_RESPONSE.md`).
+- [ ] Logs shipped to central store/SIEM; alert rules configured (see `../06_monitoring_incidents_maintenance/INCIDENT_RESPONSE.md`).
 - [ ] CI security workflows green; SonarQube secrets configured if using Sonar; dependency scan suppressions reviewed with expiry dates.
 - [ ] Database backup encryption and restore drill completed.
 - [ ] Time synchronization (NTP) enabled for JWT/2FA validity.

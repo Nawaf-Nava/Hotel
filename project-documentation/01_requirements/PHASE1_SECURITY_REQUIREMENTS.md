@@ -7,8 +7,8 @@
 | تاريخ التحديث | 2026-12-20 |
 | الحالة | متطلبات المرحلة مكتملة من حيث التوثيق؛ عناصر التشغيل/الاعتماد الخارجي موصوفة صراحة كمتطلبات تشغيلية |
 | نطاق المشروع | نظام إدارة فنادق عبر React + Django REST Framework + PostgreSQL + Redis + Celery + Docker |
-| الوثيقة التفصيلية الرئيسية | `SECURITY_REQUIREMENTS_AR.md` |
-| نموذج التهديد التفصيلي | `THREAT_MODEL_STRIDE.md` |
+| الوثيقة التفصيلية الرئيسية | `../01_requirements/SECURITY_REQUIREMENTS_AR.md` |
+| نموذج التهديد التفصيلي | `../02_architecture_threat_model/THREAT_MODEL_STRIDE.md` |
 
 ## 1. هدف المرحلة
 
@@ -49,7 +49,7 @@
 | التشفير والحماية | TLS 1.2/1.3؛ HSTS؛ CSP؛ CSRF/CORS؛ Fernet للحقول الحساسة؛ عدم تخزين PAN/CVV؛ التحقق من Webhook؛ أسرار خارج الكود | `core/fields.py`, `nginx/nginx.conf`, إعدادات Django، موصل الدفع |
 | التدقيق والمراقبة | تسجيل العمليات الحساسة؛ واجهة تدقيق read-only للأدمن؛ سجلات JSON؛ تنبيهات القفل والدفع والأقفال؛ healthcheck | `core/audit.py`, `core/alerts.py`, `/api/audit-logs/`, `/api/monitoring/overview/` |
 | سلامة البيانات | حساب كل الأسعار/الإجماليات على الخادم؛ معاملات ذرية؛ آلات حالات؛ قيود السعة والمخزون؛ عكس القيود | `bookings/pricing.py`, `payments/services.py`, وحدات المطاعم والخدمات والأقفال |
-| الامتثال | تقليل البيانات؛ عدم تخزين بيانات البطاقة؛ عزل المدفوعات؛ توثيق PCI DSS/GDPR؛ إجراءات اختراق؛ احتفاظ وسياسات تشغيلية | `PCI_DSS_COMPLIANCE.md`, `INCIDENT_RESPONSE.md`, `SECURITY_REQUIREMENTS_AR.md` |
+| الامتثال | تقليل البيانات؛ عدم تخزين بيانات البطاقة؛ عزل المدفوعات؛ توثيق PCI DSS/GDPR؛ إجراءات اختراق؛ احتفاظ وسياسات تشغيلية | `../01_requirements/PCI_DSS_COMPLIANCE.md`, `../06_monitoring_incidents_maintenance/INCIDENT_RESPONSE.md`, `../01_requirements/SECURITY_REQUIREMENTS_AR.md` |
 
 ## 5. المتطلبات الأمنية غير الوظيفية
 
@@ -92,7 +92,7 @@
 | الخطأ البشري | سوء إعداد، التصيد، الإدخال الخاطئ، التسريب العارض | رفع `.env`، تشغيل DEBUG، حذف/إلغاء خاطئ، خصم زائد، رمز غرفة خاطئ | Secure defaults، تدريب، مراجعة نشر، تأكيدات، تحقق وسجل وعكس |
 | سلسلة التوريد — حزم/صور/CI/مزوّدون خارجيون | حزمة خبيثة، ثغرة معروفة، اختراق CI، انتحال مزوّد | سرقة أسرار، backdoor، Webhook مزوّر، تعطيل مزوّد الدفع/البريد/الاستضافة | pip-audit/npm audit/Bandit/Dependency-Check/ZAP، عزل حاويات، DPA/SLA، SBOM وتوقيع |
 
-تحليل STRIDE موثق في `THREAT_MODEL_STRIDE.md` ويغطي: Spoofing وTampering وRepudiation وInformation Disclosure وDenial of Service وElevation of Privilege.
+تحليل STRIDE موثق في `../02_architecture_threat_model/THREAT_MODEL_STRIDE.md` ويغطي: Spoofing وTampering وRepudiation وInformation Disclosure وDenial of Service وElevation of Privilege.
 
 ## 8. حدود الثقة
 
@@ -109,7 +109,7 @@
 - **PCI DSS:** التطبيق مصمم لنطاق SAQ-A قدر الإمكان؛ لا تخزين PAN/CVV؛ Hosted Checkout؛ مراجعة مزوّد الدفع والسياسات التشغيلية مسؤولية المشغل.
 - **GDPR:** تقليل جمع البيانات، التشفير، العزل والتدقيق؛ حقوق الوصول والتصحيح/النسخ والحذف والاحتفاظ تتطلب آليات تشغيلية وتطويرية إضافية موثقة كفجوات.
 - **الاحتفاظ:** الاحتفاظ المالي والضريبي يُحدد وفق القانون وسياستها؛ سجلات الأمن المقترحة ≥ 12 شهراً والسياسات التشغيلية النهائية للمشغل.
-- **الإبلاغ عن الحوادث:** إجراءات الاكتشاف والتصنيف والإبلاغ والتوثيق والاستعادة موثقة في `INCIDENT_RESPONSE.md`.
+- **الإبلاغ عن الحوادث:** إجراءات الاكتشاف والتصنيف والإبلاغ والتوثيق والاستعادة موثقة في `../06_monitoring_incidents_maintenance/INCIDENT_RESPONSE.md`.
 
 ## 10. مصفوفة المتطلبات والمعايير
 
@@ -136,11 +136,11 @@
 
 ## 12. المراجع المرتبطة
 
-- `SECURITY_REQUIREMENTS_AR.md`
-- `SECURITY_REQUIREMENTS.md`
-- `THREAT_MODEL_STRIDE.md`
-- `SECURITY_ARCHITECTURE.md`
-- `PCI_DSS_COMPLIANCE.md`
-- `OWASP_COMPLIANCE.md`
-- `INCIDENT_RESPONSE.md`
-- `SECURITY_TESTING.md`
+- `../01_requirements/SECURITY_REQUIREMENTS_AR.md`
+- `../01_requirements/SECURITY_REQUIREMENTS.md`
+- `../02_architecture_threat_model/THREAT_MODEL_STRIDE.md`
+- `../02_architecture_threat_model/SECURITY_ARCHITECTURE.md`
+- `../01_requirements/PCI_DSS_COMPLIANCE.md`
+- `../01_requirements/OWASP_COMPLIANCE.md`
+- `../06_monitoring_incidents_maintenance/INCIDENT_RESPONSE.md`
+- `../04_testing_verification/SECURITY_TESTING.md`

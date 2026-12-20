@@ -53,7 +53,7 @@
 - `backend/payments/services.py`
 - `backend/payments/gateways.py`
 - `backend/payments/providers/stripe_gateway.py`
-- `project-documentation/PCI_DSS_COMPLIANCE.md`
+- `../01_requirements/PCI_DSS_COMPLIANCE.md`
 
 ### 3.2 منع التملص من دفع الخدمات
 

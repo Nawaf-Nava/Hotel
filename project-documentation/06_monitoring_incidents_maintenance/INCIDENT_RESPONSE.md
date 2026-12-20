@@ -108,7 +108,7 @@ Maintain an up-to-date private contact roster and out-of-band communication chan
 
 - Blameless postmortem covering root cause, detection gap, response timeline, impact and contributing factors.
 - Action items with owners/due dates: code fixes, tests, monitoring/alert tuning, documentation/threat-model updates, credential rotation confirmation.
-- Verify fixes in CI and production; update `CHANGELOG.md` where appropriate.
+- Verify fixes in CI and production; update `../00_project_management/CHANGELOG.md` where appropriate.
 
 ## 10. Quick Reference Commands
 

@@ -36,6 +36,6 @@ Status reflects implemented controls in the current codebase; residual items are
 
 ## 3. Verification References
 
-- Backend tests: 152 passed (`pytest` command/result in `SECURITY_TESTING.md`).
+- Backend tests: 152 passed (`pytest` command/result in `../04_testing_verification/SECURITY_TESTING.md`).
 - CI: `.github/workflows/backend-ci.yml` (Flake8, Bandit, Django tests/migrations/deploy check, pip-audit), `.github/workflows/security-scan.yml` (SonarQube when `SONAR_TOKEN` configured, OWASP Dependency-Check, ZAP baseline), `.github/workflows/docker-ci.yml` (image build, non-root/Gunicorn assertions, Compose validation and healthcheck).
-- Deployment guidance: `DEPLOYMENT_SECURITY.md`; incident handling: `INCIDENT_RESPONSE.md`.
+- Deployment guidance: `../05_deployment_cloud/DEPLOYMENT_SECURITY.md`; incident handling: `../06_monitoring_incidents_maintenance/INCIDENT_RESPONSE.md`.

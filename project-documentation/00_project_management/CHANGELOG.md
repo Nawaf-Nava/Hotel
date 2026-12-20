@@ -2,6 +2,14 @@
 
 All notable changes are documented here. Date format: YYYY-MM-DD.
 
+## [Unreleased] — 2026-12-20
+
+### Documentation organization
+
+- Grouped project documentation into folders for requirements, architecture/threat modeling, implementation, testing, deployment, monitoring/incident response, final submissions, and project management.
+- Added the documentation index at `../README.md` and updated the final technical report and repository links to reflect the new layout.
+- Recorded current evidence gaps explicitly so templates, historical checks, and planned cloud/SIEM work are not described as completed production evidence.
+
 ## [Unreleased] — 2026-12-16
 
 ### Security & Configuration
@@ -46,19 +54,19 @@ All notable changes are documented here. Date format: YYYY-MM-DD.
 
 - Added `restaurants/tests.py` (16), `guest_services/tests.py` (15), `staff/tests.py` (15), and expanded `authentication/tests.py` (40), `core/tests.py` (11), `payments/tests.py` (6) and `reports/tests.py` (5) with RBAC/cross-hotel/payment/seed/report/audit/card security tests; fixed/expanded test fixtures.
 - Full backend suite: **152 passed, 9 warnings**; `manage.py check` clean; `makemigrations --check --dry-run` reports no changes.
-- Added child task reports in `project-documentation/TASK_REPORTS.md`.
+- Added child task reports in `../00_project_management/TASK_REPORTS.md`.
 - Updated `README.md` quick-start to remove weak example secrets and document required production env/secret generation.
 
 ### Documentation
 
 - Added `project-documentation/`:
-  - `PROJECT_STATUS.md`
-  - `IMPLEMENTATION_PLAN.md`
-  - `SECURITY_REQUIREMENTS.md`
-  - `SECURITY_ARCHITECTURE.md`
-  - `THREAT_MODEL_STRIDE.md`
-  - `OWASP_COMPLIANCE.md`
-  - `SECURITY_TESTING.md`
-  - `DEPLOYMENT_SECURITY.md`
-  - `INCIDENT_RESPONSE.md`
-  - `CHANGELOG.md`
+  - `../00_project_management/PROJECT_STATUS.md`
+  - `../00_project_management/IMPLEMENTATION_PLAN.md`
+  - `../01_requirements/SECURITY_REQUIREMENTS.md`
+  - `../02_architecture_threat_model/SECURITY_ARCHITECTURE.md`
+  - `../02_architecture_threat_model/THREAT_MODEL_STRIDE.md`
+  - `../01_requirements/OWASP_COMPLIANCE.md`
+  - `../04_testing_verification/SECURITY_TESTING.md`
+  - `../05_deployment_cloud/DEPLOYMENT_SECURITY.md`
+  - `../06_monitoring_incidents_maintenance/INCIDENT_RESPONSE.md`
+  - `../00_project_management/CHANGELOG.md`

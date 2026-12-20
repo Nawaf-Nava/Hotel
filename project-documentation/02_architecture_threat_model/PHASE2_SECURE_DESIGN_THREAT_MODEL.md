@@ -7,8 +7,8 @@
 | تاريخ التحديث | 2026-12-20 |
 | نطاق النموذج | React SPA، Django REST، PostgreSQL، Redis، Celery، Docker، Nginx، الدفع Hosted Checkout، البريد، والأقفال الذكية |
 | منهجية التهديدات | STRIDE + Microsoft Threat Modeling methodology |
-| سجل التهديدات | `PHASE2_STRIDE_THREAT_REGISTER.csv` |
-| نسخ العرض HTML/PDF | `PHASE2_SECURE_DESIGN_THREAT_MODEL.html` / `.pdf` (ليستا تصديراً من Microsoft Threat Modeling Tool) |
+| سجل التهديدات | `../02_architecture_threat_model/PHASE2_STRIDE_THREAT_REGISTER.csv` |
+| نسخ العرض HTML/PDF | `../02_architecture_threat_model/PHASE2_SECURE_DESIGN_THREAT_MODEL.html` / `.pdf` (ليستا تصديراً من Microsoft Threat Modeling Tool) |
 
 ## 1. مخطط البنية الكلية — High-Level Architecture
 
@@ -208,7 +208,7 @@ flowchart TB
 | Denial of Service | إغراق الحجز أو المصادقة أو Webhook أو PostgreSQL | توقف الخدمة وخسائر وحجوزات وهمية | Nginx وDRF throttling، lockout، حدود الطلب/الرفع وhealthchecks؛ CAPTCHA وWAF وload balancing ليست مفعّلة ضمن الإعداد الحالي | abuse tests، load test follow-up |
 | Elevation of Privilege | موظف استقبال يصل صلاحية مدير/أدمن أو فندق آخر | اختراق شامل وعمليات مالية إدارية | RBAC، least privilege، HasModuleRole، can_manage_hotel، serializer write restrictions، فصل مهام، اختبار cross-hotel | cross-hotel/role tests |
 
-التفاصيل الكاملة لكل سيناريو موجودة في `PHASE2_STRIDE_THREAT_REGISTER.csv`.
+التفاصيل الكاملة لكل سيناريو موجودة في `../02_architecture_threat_model/PHASE2_STRIDE_THREAT_REGISTER.csv`.
 
 ## 5. Microsoft Threat Modeling Tool
 
@@ -274,8 +274,8 @@ flowchart TB
 
 ## 9. المراجع المرتبطة
 
-- `SECURITY_ARCHITECTURE.md`
-- `SECURITY_REQUIREMENTS_AR.md`
-- `THREAT_MODEL_STRIDE.md`
-- `PHASE1_SECURITY_REQUIREMENTS.md`
-- `PHASE2_STRIDE_THREAT_REGISTER.csv`
+- `../02_architecture_threat_model/SECURITY_ARCHITECTURE.md`
+- `../01_requirements/SECURITY_REQUIREMENTS_AR.md`
+- `../02_architecture_threat_model/THREAT_MODEL_STRIDE.md`
+- `../01_requirements/PHASE1_SECURITY_REQUIREMENTS.md`
+- `../02_architecture_threat_model/PHASE2_STRIDE_THREAT_REGISTER.csv`

@@ -8,7 +8,7 @@
 | تاريخ الإصدار | 2026-12-17 |
 | نطاق الوثيقة | تطبيق إدارة الفنادق الكامل (الواجهة الأمامية React + الخلفية Django REST + PostgreSQL + Redis + Celery + حاويات Docker + تكامل Stripe الاختياري) |
 | الجمهور المستهدف | الإدارة، فريق الأمن، فريق التطوير وDevOps، مسؤولو الامتثال والتدقيق |
-| وثائق مرتبطة | `SECURITY_REQUIREMENTS.md`، `THREAT_MODEL_STRIDE.md`، `SECURITY_ARCHITECTURE.md`، `PCI_DSS_COMPLIANCE.md`، `OWASP_COMPLIANCE.md`، `INCIDENT_RESPONSE.md`، `SECURITY_TESTING.md` |
+| وثائق مرتبطة | `../01_requirements/SECURITY_REQUIREMENTS.md`، `../02_architecture_threat_model/THREAT_MODEL_STRIDE.md`، `../02_architecture_threat_model/SECURITY_ARCHITECTURE.md`، `../01_requirements/PCI_DSS_COMPLIANCE.md`، `../01_requirements/OWASP_COMPLIANCE.md`، `../06_monitoring_incidents_maintenance/INCIDENT_RESPONSE.md`، `../04_testing_verification/SECURITY_TESTING.md` |
 | رموز الحالة | **منفّذ**: موجود في الكود/الإعداد ويُختبر حيث أمكن — **جزئي**: موجود مع فجوة تحسين — **مستهدف تشغيلي**: متطلب نشر/تشغيل لا يُفرض بالكود وحده |
 
 > **ملاحظة نطاق:** هذه الوثيقة تصف متطلبات الأمن الفعلية للنظام الحالي وتربطها بالضوابط المنفّذة، مع تمييز واضح بين ما هو مطبّق وما هو متطلب تشغيلي أو تحسين مستقبلي. لا تشمل الوثيقة بيانات بطاقات الدفع الكاملة لأن النظام لا يجمعها أو يخزّنها؛ تتم عملية الدفع عبر صفحة Checkout المستضافة لدى مزوّد الدفع (Stripe في المحوّل المرجعي).
@@ -86,7 +86,7 @@
 |---------|---------|----------------|--------|
 | **FR-CRYPTO-01** | تشفير النقل عبر TLS 1.2/1.3 مع إعادة توجيه HTTPS وHSTS وملفات تعريف آمنة | `nginx/nginx.conf`، `frontend/nginx.conf`، إعدادات الإنتاج | منفّذ |
 | **FR-CRYPTO-02** | تشفير الحقول الحساسة في قاعدة البيانات (AES-256-GCM للكتابات الجديدة مع دعم قراءة Fernet القديم) لسرّ 2FA وحقول البطاقة/الرمز | `core/encryption.py`، `core/fields.py`، `authentication/models.py`، `payments/models.py` | منفّذ للحقول المحددة |
-| **FR-CRYPTO-03** | عدم تخزين PAN/CVV أو Track Data مطلقاً؛ استخدام Checkout مستضاف وWebhook موقّع | `payments/providers/stripe_gateway.py` و`PCI_DSS_COMPLIANCE.md` | منفّذ |
+| **FR-CRYPTO-03** | عدم تخزين PAN/CVV أو Track Data مطلقاً؛ استخدام Checkout مستضاف وWebhook موقّع | `payments/providers/stripe_gateway.py` و`../01_requirements/PCI_DSS_COMPLIANCE.md` | منفّذ |
 | **FR-CRYPTO-04** | التحقق من توقيع Webhook (HMAC-SHA256) مع تحقق زمني ومنع التكرار وإخفاء تفاصيل أخطاء المزوّد | `StripeGateway.verify_webhook` واختبارات `test_stripe_gateway.py` | منفّذ + مختبر |
 | **FR-CRYPTO-05** | عدم وجود أسرار في الكود/السجلات؛ مفاتيح الإنتاج إلزامية عبر متغيرات البيئة | `settings.py`، `.env.examples` | منفّذ |
 | **FR-CRYPTO-06** | رؤوس أمان للواجهة (CSP, X-Frame-Options, Referrer-Policy, Permissions-Policy, nosniff, COOP) وحدود حجم الطلب/الرفع | إعدادات Django وNginx (10MB) | منفّذ |
@@ -121,13 +121,13 @@
 
 | المعرّف | المتطلب | التنفيذ/الفجوة | الحالة |
 |---------|---------|----------------|--------|
-| **FR-COMP-01** | **PCI DSS (SAQ-A):** عدم تخزين بيانات حامل البطاقة في النظام، استخدام صفحة دفع مستضافة، HTTPS، إدارة صلاحيات، تشفير البيانات غير البطاقية الحساسة، سجلات تدقيق، مراقبة | `PCI_DSS_COMPLIANCE.md`، Stripe adapter، SavedCard masked/encrypted، AuditLog/SecurityAlert | منفّذ تقنياً؛ اعتماد SAQ-A ومراجعة شهادة المزوّد مسؤولية تشغيلية |
+| **FR-COMP-01** | **PCI DSS (SAQ-A):** عدم تخزين بيانات حامل البطاقة في النظام، استخدام صفحة دفع مستضافة، HTTPS، إدارة صلاحيات، تشفير البيانات غير البطاقية الحساسة، سجلات تدقيق، مراقبة | `../01_requirements/PCI_DSS_COMPLIANCE.md`، Stripe adapter، SavedCard masked/encrypted، AuditLog/SecurityAlert | منفّذ تقنياً؛ اعتماد SAQ-A ومراجعة شهادة المزوّد مسؤولية تشغيلية |
 | **FR-COMP-02** | **PCI DSS:** تقييد الوصول إلى بيانات البطاقات والمدفوعات بأقل صلاحية وفصل المهام | RBAC + نطاق الفندق + استرداد للمدير/الأدمن | منفّذ |
 | **FR-COMP-03** | **PCI DSS:** فحص الثغرات والاعتماديات واختبار التطبيق (ASV/pen-test دوري) | CI: pip-audit, npm audit, Bandit, Dependency-Check, ZAP baseline؛ فحص ASV خارجي غير مهيأ | جزئي/مستهدف تشغيلي |
 | **FR-COMP-04** | **GDPR — مبادئ:** تقليل البيانات (Data Minimization)، تحديد الغرض، الشفافية، أمن البيانات، المساءلة | حقول المستخدم محدودة، عدم جمع بطاقات، تشفير، RBAC، توثيق أمني، AuditLog | منفّذ تقنياً؛ السياسات القانونية والسجلات مسؤولية المشغّل |
 | **FR-COMP-05** | **GDPR — الحقوق:** الوصول والتصحيح والنسخ (Portability) والحذف (Erasure) | `GET /api/auth/privacy/export/` يتيح للمستخدم المصادق تصدير ملفه وحجوزاته وفواتيره ومدفوعاته المملوكة له، مع تدقيق الطلب ومنع التخزين المؤقت؛ لا تزال آلية طلب/مراجعة الحذف والإخفاء الشاملة غير موجودة | جزئي — التصدير منفذ، والحذف/الإخفاء يحتاجان سياسة احتفاظ ومراجعة قانونية |
 | **FR-COMP-06** | **GDPR — الاحتفاظ والمدة:** تحديد مدد الاحتفاظ بالبيانات الشخصية والمالية وحذفها/إخفاء هويتها بعد انتهاء الغرض | غير مفروض آلياً؛ يجب وضع سياسة احتفاظ (مثلاً الحجوزات/الفواتير حسب المتطلبات الضريبية، والسجلات سنة على الأقل) | مستهدف تشغيلي |
-| **FR-COMP-07** | **GDPR — الإبلاغ عن الاختراق:** إشعار الجهة الرقابية خلال 72 ساعة وإشعار أصحاب البيانات عند الخطورة العالية | إجراءات في `INCIDENT_RESPONSE.md`؛ الالتزام الزمني مسؤولية تشغيلية | مستهدف تشغيلي (موثّق) |
+| **FR-COMP-07** | **GDPR — الإبلاغ عن الاختراق:** إشعار الجهة الرقابية خلال 72 ساعة وإشعار أصحاب البيانات عند الخطورة العالية | إجراءات في `../06_monitoring_incidents_maintenance/INCIDENT_RESPONSE.md`؛ الالتزام الزمني مسؤولية تشغيلية | مستهدف تشغيلي (موثّق) |
 | **FR-COMP-08** | **GDPR — المعالجون الفرعيون:** عقود معالجة بيانات (DPA) مع Stripe والبريد والاستضافة وتقييم الضمانات | مسؤولية تعاقدية للمشغّل؛ البنية تقلل البيانات المرسلة للمعالجين | مستهدف تشغيلي |
 | **FR-COMP-09** | **GDPR — تقييم الأثر (DPIA):** إجراء DPIA للمعالجة عالية المخاطر (بيانات النزلاء والمالية) | يجب إجراؤه من مسؤول حماية البيانات قبل التشغيل الإنتاجي | مستهدف تشغيلي |
 
@@ -160,14 +160,14 @@
 | **موظفو الاستقبال والغرف (Staff)** | مستخدمون داخليون؛ إدارة الحجوزات، تسجيل الدخول/الخروج، الغرف، POS، الخدمات، الأقفال | بيانات نزلاء فنادقهم، الحجوزات، الطلبات، الخدمات، الأقفال، حالة الغرف | سهولة العمل اليومي، صلاحيات كافية دون تجاوز، حماية من الأخطاء | إساءة استخدام الصلاحيات، أخطاء إدخال، سرقة جهاز/جلسة، وصول غير مصرح به لفنادق أخرى | RBAC ونطاق الفندق، JWT قصير العمر، 2FA، AuditLog، منع التعديل المباشر للمدفوعات، قوائم حالات صارمة |
 | **مدير الفندق (Manager)** | إدارة تشغيلية لفندقه/فنادقه | بيانات الفندق، تقارير، أسعار، أكواد خصم، خدمات، أقفال، موظفون (وفق الصلاحيات) | رؤية تشغيلية ومالية، إدارة إعدادات الفندق، حماية السمعة | تجاوز نطاق الفندق، تلاعب بالأسعار/الاسترداد، تصعيد صلاحيات | `can_manage_hotel`, صلاحيات المدير على فندقه فقط، تدقيق الإجراءات، إلزام 2FA، تنبيهات أمنية |
 | **مسؤول النظام (Admin)** | أعلى صلاحية تقنية/إدارية | كل البيانات، المستخدمون، الإعدادات، سجل التدقيق، المراقبة | إدارة شاملة، استجابة للحوادث، سلامة النظام | تركيز الصلاحيات (Target عالي القيمة)، سوء الاستخدام، فقدان الأسرار | 2FA إلزامي، تدقيق كامل، واجهة تدقيق للقراءة فقط، سرية الأسرار، مراقبة، مبدأ أقل صلاحية عند التشغيل |
-| **فريق الأمن/IT والتشغيل (Security/Ops)** | مراقبة، نشر، نسخ احتياطي، استجابة للحوادث | السجلات، التنبيهات، البنية التحتية، الأسرار | رؤية مستمرة، كشف مبكر، استمرارية خدمة 24/7، امتثال | فشل الكشف، فقدان سجلات، سوء إعداد، تعطل الخدمة | Monitoring overview، SecurityAlert، SecurityCenter، سجلات JSON، healthchecks، Docker hardening، `INCIDENT_RESPONSE.md` |
+| **فريق الأمن/IT والتشغيل (Security/Ops)** | مراقبة، نشر، نسخ احتياطي، استجابة للحوادث | السجلات، التنبيهات، البنية التحتية، الأسرار | رؤية مستمرة، كشف مبكر، استمرارية خدمة 24/7، امتثال | فشل الكشف، فقدان سجلات، سوء إعداد، تعطل الخدمة | Monitoring overview، SecurityAlert، SecurityCenter، سجلات JSON، healthchecks، Docker hardening، `../06_monitoring_incidents_maintenance/INCIDENT_RESPONSE.md` |
 | **المطورون وDevOps/CI** | بناء وتعديل ونشر النظام | الكود، خطوط CI، إعدادات النشر (بدون أسرار إنتاج) | دورة تطوير آمنة، اكتشاف الثغرات مبكراً | إدخال ثغرات/أسرار في الكود، اختراق خط CI | مراجعة الكود، Bandit/pip-audit/npm audit/Dependency-Check/ZAP، `.env.examples`، عدم تخزين أسرار |
 | **مزوّد الدفع (Stripe)** | طرف ثالث يعالج الدفع عبر Hosted Checkout وWebhooks | بيانات الدفع على بنيته فقط؛ النظام يتبادل مراجع/أحداث موقّعة | توافق PCI، عدم إرسال بيانات بطاقة إلى التاجر، موثوقية Webhooks | تزوير Webhook، انقطاع المزوّد، اختراق مفاتيح المزوّد | عدم تخزين PAN، HTTPS، HMAC-SHA256 + tolerance + idempotency، تنبيه على الفشل، مفاتيح في البيئة |
 | **مزوّد البريد (SMTP)** | إرسال رسائل التحقق وإعادة التعيين والفواتير | عناوين البريد ومحتوى الرسائل الضرورية | عدم تسريب بيانات، موثوقية التسليم | انتحال بريد/اعتراض، تسريب محتوى | أسرار SMTP في البيئة، TLS للنقل (إعداد تشغيلي)، لا أسرار في السجلات |
 | **مزوّدو الاستضافة/قاعدة البيانات/Redis** | استضافة الحاويات والشبكات والتخزين | البيانات المخزنة والمرورية داخل البنية | عزل الشبكة، نسخ احتياطي، توافق أمني | اختراق المضيف، إعداد شبكة مكشوف، فقدان بيانات | شبكة داخلية لـ DB/Redis، عدم نشر المنافذ في الإنتاج، حاويات read-only/غير جذرية، تشفير النقل |
 | **مزوّدو الأقفال الذكية (Smart Lock Providers)** | تكامل عتاد/خدمة عبر عقد Adapter | أوامر فتح/مزامنة ورموز وصول | سلامة أوامر الفتح وتقليل الوصول غير المصرح به | عبث بالعتاد، انتحال المزوّد، تعطل التكامل | Adapter (`VirtualSmartLockProvider` افتراضي)، رموز زمنية مشفّرة، تدقيق `LockEvent`، تنبيهات عبث/رفض/بطارية، عدم كشف أخطاء المزوّد |
 | **موردو البرمجيات وسلسلة التوريد (OSS/المكتبات)** | توفير الحزم والصور الأساسية | يُشغَّل كودهم داخل بيئة التطبيق/البناء | حزم خالية من الثغرات/البرمجيات الخبيثة | اختراق حزمة/صورة، ثغرة معروفة، سرقة أسرار CI | تثبيت الحد الأدنى للإصدارات، فحوص أمنية آلية، `.dockerignore`، بناء صور، تقليل الاعتماديات |
-| **المدققون/الجهات التنظيمية** | تدقيق PCI DSS/GDPR ومراجعة الامتثال | تقارير، سجلات تدقيق، سياسات، أدلة | شفافية وأدلة قابلة للتحقق ومعالجة الفجوات | عدم اكتمال الأدلة/السجلات | `PCI_DSS_COMPLIANCE.md`, `OWASP_COMPLIANCE.md`, `AuditLog`, سياسات موثقة |
+| **المدققون/الجهات التنظيمية** | تدقيق PCI DSS/GDPR ومراجعة الامتثال | تقارير، سجلات تدقيق، سياسات، أدلة | شفافية وأدلة قابلة للتحقق ومعالجة الفجوات | عدم اكتمال الأدلة/السجلات | `../01_requirements/PCI_DSS_COMPLIANCE.md`, `../01_requirements/OWASP_COMPLIANCE.md`, `AuditLog`, سياسات موثقة |
 
 ### 3.2 مصفوفة القوة/الاهتمام ونموذج التواصل
 
@@ -181,7 +181,7 @@
 | المطورون/CI | متوسطة | عالية | معايير كود آمن وفحوص إلزامية |
 | المدققون/الجهات الرقابية | عالية | متوسطة | حفظ الأدلة وتقارير المراجعة |
 
-**قنوات الإبلاغ:** حوادث الأمن تُبلَّغ لفريق الأمن/IT عبر القناة المعتمدة في `INCIDENT_RESPONSE.md`؛ الثغرات تُكتشف عبر CI أو الاختبار أو بلاغات المستخدمين وتُصنَّف حسب الأثر.
+**قنوات الإبلاغ:** حوادث الأمن تُبلَّغ لفريق الأمن/IT عبر القناة المعتمدة في `../06_monitoring_incidents_maintenance/INCIDENT_RESPONSE.md`؛ الثغرات تُكتشف عبر CI أو الاختبار أو بلاغات المستخدمين وتُصنَّف حسب الأثر.
 
 ---
 
@@ -286,9 +286,9 @@
 | التشفير والحماية | FR-CRYPTO-01..08 | `core/fields.py`, `payments/models.py`, `payments/providers/stripe_gateway.py`, Nginx/Compose | `payments/tests.py`, `payments/test_stripe_gateway.py`, فحوص CI |
 | التدقيق والمراقبة | FR-MON-01..07 | `core/audit.py`, `core/alerts.py`, `core/models.py`, `core/views.py` | `core/test_alerts_monitoring.py`, اختبارات الوحدات |
 | سلامة البيانات | FR-VAL-01..06 | `bookings/pricing.py`, `payments/services.py`, `restaurants/services.py`, `guest_services/services.py`, `room_access/services.py` | `restaurants/test_buffet.py`, `guest_services/test_extended_services.py`, `room_access/tests.py`, `bookings/test_promo_codes.py` |
-| الامتثال | FR-COMP-01..09 | `PCI_DSS_COMPLIANCE.md`, `OWASP_COMPLIANCE.md`, `INCIDENT_RESPONSE.md` | مراجعة وثائق + فحوص CI + تقييم تشغيلي |
-| CIA والأصول | القسم 1 | تصميم النظام + الضوابط أعلاه | هذه الوثيقة + `SECURITY_ARCHITECTURE.md` |
-| أصحاب المصلحة والتهديدات | الأقسام 3–4 | هذه الوثيقة + `THREAT_MODEL_STRIDE.md` | مراجعة دورية |
+| الامتثال | FR-COMP-01..09 | `../01_requirements/PCI_DSS_COMPLIANCE.md`, `../01_requirements/OWASP_COMPLIANCE.md`, `../06_monitoring_incidents_maintenance/INCIDENT_RESPONSE.md` | مراجعة وثائق + فحوص CI + تقييم تشغيلي |
+| CIA والأصول | القسم 1 | تصميم النظام + الضوابط أعلاه | هذه الوثيقة + `../02_architecture_threat_model/SECURITY_ARCHITECTURE.md` |
+| أصحاب المصلحة والتهديدات | الأقسام 3–4 | هذه الوثيقة + `../02_architecture_threat_model/THREAT_MODEL_STRIDE.md` | مراجعة دورية |
 
 ---
 
@@ -319,10 +319,10 @@
 
 ## 8. المراجع
 
-- `project-documentation/SECURITY_REQUIREMENTS.md` — متطلبات وضوابط تفصيلية بالإنجليزية.
-- `project-documentation/SECURITY_ARCHITECTURE.md` — المعمارية وحدود الثقة.
-- `project-documentation/THREAT_MODEL_STRIDE.md` — تحليل STRIDE التفصيلي.
-- `project-documentation/PCI_DSS_COMPLIANCE.md` — نطاق PCI DSS وSAQ-A ومحوّل Stripe.
-- `project-documentation/OWASP_COMPLIANCE.md` — مطابقة OWASP Top 10.
-- `project-documentation/INCIDENT_RESPONSE.md` — خطة الاستجابة للحوادث.
-- `project-documentation/SECURITY_TESTING.md` — أدلة الاختبار والتحقق.
+- `../01_requirements/SECURITY_REQUIREMENTS.md` — متطلبات وضوابط تفصيلية بالإنجليزية.
+- `../02_architecture_threat_model/SECURITY_ARCHITECTURE.md` — المعمارية وحدود الثقة.
+- `../02_architecture_threat_model/THREAT_MODEL_STRIDE.md` — تحليل STRIDE التفصيلي.
+- `../01_requirements/PCI_DSS_COMPLIANCE.md` — نطاق PCI DSS وSAQ-A ومحوّل Stripe.
+- `../01_requirements/OWASP_COMPLIANCE.md` — مطابقة OWASP Top 10.
+- `../06_monitoring_incidents_maintenance/INCIDENT_RESPONSE.md` — خطة الاستجابة للحوادث.
+- `../04_testing_verification/SECURITY_TESTING.md` — أدلة الاختبار والتحقق.

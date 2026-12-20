@@ -12,7 +12,7 @@
 ## بنية المشروع
 - backend/: تطبيق Django والوحدات الوظيفية والاختبارات.
 - frontend/: واجهة React.
-- project-documentation/: متطلبات الأمن، التصميم، STRIDE، الاختبارات، النشر والاستجابة للحوادث.
+- [فهرس التوثيق](project-documentation/README.md): متطلبات الأمن، التصميم، STRIDE، الاختبارات، النشر والاستجابة للحوادث.
 - .github/workflows/: CI وفحوصات الجودة والأمن.
 - ملفات Docker Compose وDockerfiles: بيئة الحاويات.
 
@@ -85,7 +85,7 @@ python manage.py runserver 127.0.0.1:8000
 
 يتوفر OAuth 2.0 على `/o/` (Authorization Code مع PKCE وClient Credentials). أنشئ OAuth Application من Django Admin قبل ربط عميل خارجي؛ لا تستخدم redirect URI عام أو wildcard.
 
-توثيق إعداد الإنتاج وCI وKubernetes ومتطلبات السحابة موجود في [PHASE5_SECURE_DEPLOYMENT.md](project-documentation/PHASE5_SECURE_DEPLOYMENT.md). وجود قوالب النشر لا يعني أن المشروع منشور على AWS أو Azure أو GCP.
+توثيق إعداد الإنتاج وCI وKubernetes ومتطلبات السحابة موجود في [PHASE5_SECURE_DEPLOYMENT.md](project-documentation/05_deployment_cloud/PHASE5_SECURE_DEPLOYMENT.md). وجود قوالب النشر لا يعني أن المشروع منشور على AWS أو Azure أو GCP.
 
 اترك نافذة Backend مفتوحة.
 
@@ -157,12 +157,23 @@ docker compose logs -f
 ```
 
 للإعدادات الإنتاجية راجع:
-- project-documentation/DEPLOYMENT_SECURITY.md
-- project-documentation/PHASE5_CLOUD_DEPLOYMENT.md
+- project-documentation/05_deployment_cloud/DEPLOYMENT_SECURITY.md
+- project-documentation/05_deployment_cloud/PHASE5_CLOUD_DEPLOYMENT.md
 
 لا تستخدم إعدادات التطوير أو كلمات مرور تجريبية في الإنتاج، ولا ترفع ملفات .env أو المفاتيح السرية إلى المستودع.
 
 ## التوثيق
-ابدأ من project-documentation/FINAL_TECHNICAL_REPORT.md، ثم راجع مستندات المراحل الست ومتطلبات الأمن والاختبار والنشر والاستجابة للحوادث. لا تُعدّ أي أداة أمنية ناجحة لمجرد وجود Workflow لها؛ اعتمد على سجل تشغيل فعلي وتقرير ناتج.
+ابدأ من project-documentation/07_final_submission/FINAL_TECHNICAL_REPORT.md، ثم راجع مستندات المراحل الست ومتطلبات الأمن والاختبار والنشر والاستجابة للحوادث. لا تُعدّ أي أداة أمنية ناجحة لمجرد وجود Workflow لها؛ اعتمد على سجل تشغيل فعلي وتقرير ناتج.
 
-حالة الاختبارات والقيود الحالية موثقة في project-documentation/PROJECT_STATUS.md وproject-documentation/PHASE4_SECURITY_VERIFICATION_TESTING.md. يجب تحديث الأرقام والنتائج بعد كل تشغيل فعلي وعدم نقل نتائج قديمة على أنها نتائج حديثة.
+حالة الاختبارات والقيود الحالية موثقة في project-documentation/00_project_management/PROJECT_STATUS.md وproject-documentation/04_testing_verification/PHASE4_SECURITY_VERIFICATION_TESTING.md. يجب تحديث الأرقام والنتائج بعد كل تشغيل فعلي وعدم نقل نتائج قديمة على أنها نتائج حديثة.
+
+## ملفات التسليم للزملاء
+
+يمكن فتح الملفات من المستودع وتنزيلها من GitHub:
+
+1. **التقرير الفني النهائي:** [PDF](project-documentation/07_final_submission/FINAL_TECHNICAL_REPORT.pdf) | [نسخة Markdown](project-documentation/07_final_submission/FINAL_TECHNICAL_REPORT.md)
+2. **الكود المصدري:** [فتح المستودع على GitHub](https://github.com/Nawaf-Nava/Hotel) | [تنزيل نسخة ZIP من فرع development](https://github.com/Nawaf-Nava/Hotel/archive/refs/heads/development.zip)
+3. **العرض التقديمي:** [PDF](project-documentation/07_final_submission/FINAL_PRESENTATION.pdf) | [نسخة HTML](project-documentation/07_final_submission/FINAL_PRESENTATION.html)
+4. **الفيديو التوضيحي:** [نص وسيناريو التسجيل](project-documentation/07_final_submission/VIDEO_DEMO_SCRIPT.md). ملف فيديو مسجل غير موجود في المستودع حتى الآن.
+
+> تظهر الملفات المنقولة على GitHub بعد رفع التغييرات إلى المستودع؛ روابط الكود وملف ZIP تعمل على نسخة فرع `development` المنشورة حاليًا.

@@ -195,5 +195,5 @@ flowchart TB
 - `docker-compose.yml`, `docker-compose.prod.yml`, `Dockerfile.backend`, `frontend/Dockerfile.frontend`
 - `.github/workflows/docker-ci.yml`, `.github/workflows/security-scan.yml`, `.gitlab-ci.yml`
 - `k8s/`
-- `DEPLOYMENT_SECURITY.md`
-- `INCIDENT_RESPONSE.md`
+- `../05_deployment_cloud/DEPLOYMENT_SECURITY.md`
+- `../06_monitoring_incidents_maintenance/INCIDENT_RESPONSE.md`
